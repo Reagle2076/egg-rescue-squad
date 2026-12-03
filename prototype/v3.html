@@ -1,0 +1,1916 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Egg Heist v3 — Hand-Inked Gouache Storybook (Zero-AI-Asset Build)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #2C2436;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    color: #211821;
+  }
+  #game {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: crosshair;
+  }
+
+  /* STORYBOOK CINEMATIC LETTERBOX BARS (Retract smoothly as intro finishes!) */
+  .letterbox {
+    position: fixed;
+    left: 0; right: 0;
+    height: 36px;
+    background: #1B1522;
+    z-index: 15;
+    pointer-events: none;
+    transition: transform 0.75s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.75s ease;
+  }
+  #lb-top { top: 0; transform: translateY(0); }
+  #lb-bot { bottom: 0; transform: translateY(0); }
+  .letterbox.hidden-top { transform: translateY(-100%); opacity: 0; }
+  .letterbox.hidden-bot { transform: translateY(100%); opacity: 0; }
+
+  /* =========================================================
+     HAND-INKED SKETCHBOOK PAPER HUD (Matches Route C 100%!)
+     ========================================================= */
+  .hud-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 10;
+    opacity: 0;
+    transition: opacity 0.7s ease;
+  }
+  .hud-layer.visible { opacity: 1; }
+
+  /* ONE-LINE GOAL PROMPT (Cream sketchbook ribbon at top-center, fades out) */
+  #goal-line {
+    position: fixed;
+    top: 24px; left: 50%;
+    transform: translateX(-50%) translateY(-8px) rotate(-0.6deg);
+    z-index: 14;
+    pointer-events: none;
+    background: #F6EAD0;
+    border: 3px solid #211821;
+    border-radius: 16px 20px 18px 14px / 14px 16px 20px 18px;
+    padding: 9px 24px;
+    font-size: 16.5px;
+    font-weight: 800;
+    letter-spacing: 0.015em;
+    color: #211821;
+    box-shadow: 5px 6px 0 rgba(24, 17, 29, 0.55);
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity 0.8s ease, transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #goal-line.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) rotate(-0.6deg);
+  }
+  #goal-line .accent {
+    color: #C9512A;
+    text-decoration: underline;
+    text-decoration-style: wavy;
+    text-decoration-color: #E8A63C;
+    text-underline-offset: 4px;
+  }
+  @media (max-width: 1180px) {
+    #goal-line { top: 96px; font-size: 14.5px; padding: 7px 18px; }
+  }
+
+  /* Organic slightly hand-drawn sketchbook card */
+  .ink-pill {
+    position: absolute;
+    background: #F5E8CD;
+    border: 3px solid #211821;
+    border-radius: 26px 22px 28px 20px / 22px 26px 20px 28px;
+    box-shadow: 5px 6px 0 rgba(21, 15, 27, 0.52);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    pointer-events: auto;
+    transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  }
+
+  /* TOP-LEFT: NOISE METER */
+  #hud-noise {
+    top: 18px; left: 20px;
+    padding: 9px 20px 9px 11px;
+    min-width: 338px;
+    transform: rotate(-0.5deg);
+  }
+  #hud-noise.first-flash {
+    animation: noiseFirstFlash 0.5s ease-in-out 3;
+    background: #FFF3B8;
+  }
+  @keyframes noiseFirstFlash {
+    0%, 100% { transform: rotate(-0.5deg) scale(1); box-shadow: 5px 6px 0 rgba(21,15,27,0.52); }
+    50%      { transform: rotate(-0.5deg) scale(1.06); box-shadow: 6px 8px 0 #211821, 0 0 24px 6px rgba(249, 217, 92, 0.85); }
+  }
+
+  .ear-badge {
+    width: 52px; height: 52px;
+    border-radius: 52% 48% 50% 50% / 48% 52% 48% 52%;
+    background: #EFE0BE;
+    border: 2.8px solid #211821;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+    transition: transform 0.15s ease, background 0.2s ease;
+  }
+  .ear-badge.flash { background: #F9D95C; transform: scale(1.1) rotate(-6deg); }
+  .ear-badge.alert { background: #F56A79; animation: pulseShake 0.24s infinite; }
+
+  .noise-body { flex: 1; display: flex; flex-direction: column; gap: 5px; }
+  .noise-top { display: flex; align-items: center; justify-content: space-between; }
+  .hud-label {
+    font-size: 12.5px;
+    font-weight: 900;
+    letter-spacing: 0.08em;
+    color: #211821;
+    text-transform: uppercase;
+  }
+  .noise-state-tag {
+    font-size: 10.5px;
+    font-weight: 900;
+    letter-spacing: 0.06em;
+    padding: 2px 8px;
+    border-radius: 10px;
+    text-transform: uppercase;
+    background: #5AD69D;
+    color: #1A241E;
+    border: 2px solid #211821;
+  }
+  .noise-state-tag.caution { background: #F9D95C; color: #261E14; }
+  .noise-state-tag.danger  { background: #F25C66; color: #FFF8EE; }
+
+  .noise-track {
+    position: relative;
+    height: 21px;
+    border-radius: 12px 10px 11px 12px;
+    border: 2.8px solid #211821;
+    background: linear-gradient(90deg,
+      #5AD69D 0%, #5AD69D 44%,
+      #F9D95C 44%, #F9D95C 74%,
+      #F25C66 74%, #F25C66 100%);
+    overflow: visible;
+  }
+  .noise-track::before {
+    content: "";
+    position: absolute; inset: 0;
+    background: repeating-linear-gradient(90deg,
+      transparent 0px, transparent 22px,
+      rgba(33,24,33,0.22) 22px, rgba(33,24,33,0.22) 24px);
+    pointer-events: none;
+  }
+  #noise-dim {
+    position: absolute;
+    top: 0; right: 0; bottom: 0;
+    width: 100%;
+    background: rgba(58, 49, 68, 0.56);
+    border-radius: 0 8px 8px 0;
+    transition: width 0.06s linear;
+  }
+  #noise-needle {
+    position: absolute;
+    top: -5px; bottom: -5px;
+    left: 0%;
+    width: 8px;
+    margin-left: -4px;
+    border-radius: 4px;
+    background: #FFF9EB;
+    border: 2.5px solid #211821;
+    transition: left 0.06s linear;
+  }
+  #dragon-crest {
+    position: absolute;
+    right: 4px; top: -17px;
+    width: 36px; height: 36px;
+    transition: transform 0.2s ease;
+  }
+  #dragon-crest.twitch { animation: crestTwitch 0.34s ease-in-out 2; }
+  @keyframes crestTwitch {
+    0%, 100% { transform: rotate(0deg) scale(1); }
+    30% { transform: rotate(-18deg) scale(1.18); }
+    65% { transform: rotate(14deg) scale(1.12); }
+  }
+  #dragon-crest.awake { transform: scale(1.24) rotate(-6deg); }
+
+  /* TOP-RIGHT BUTTONS */
+  #hud-top-right {
+    position: absolute;
+    top: 18px; right: 20px;
+    display: flex; align-items: center; gap: 8px;
+    pointer-events: auto;
+  }
+  .mini-btn {
+    background: #F5E8CD;
+    color: #211821;
+    border: 2.6px solid #211821;
+    border-radius: 14px 12px 15px 11px;
+    padding: 6px 12px;
+    font-size: 11.5px;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 3px 4px 0 rgba(21, 15, 27, 0.48);
+    transition: transform 0.1s ease, background 0.15s ease;
+  }
+  .mini-btn:hover { transform: translate(-1px, -1px); background: #FFF4D6; }
+  .mini-btn.active { background: #F9D95C; }
+
+  /* BOTTOM-LEFT: SQUAD */
+  #hud-squad {
+    bottom: 18px; left: 20px;
+    padding: 8px 20px 8px 10px;
+    transform: rotate(0.5deg);
+  }
+  .emblem-ring {
+    width: 50px; height: 50px;
+    border-radius: 50% 48% 52% 48%;
+    background: #433C54;
+    border: 2.6px solid #211821;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+  .squad-text { display: flex; flex-direction: column; gap: 2px; }
+  .squad-row { display: flex; align-items: center; gap: 10px; }
+  .big-val {
+    font-size: 24px;
+    font-weight: 900;
+    color: #211821;
+    line-height: 1;
+  }
+  .candy-dots { display: flex; gap: 5px; }
+  .candy-dots i {
+    width: 11px; height: 11px; border-radius: 50%;
+    border: 2px solid #211821;
+    display: inline-block;
+  }
+
+  /* BOTTOM-RIGHT: EGG WEIGHT */
+  #hud-weight {
+    bottom: 18px; right: 20px;
+    padding: 8px 20px 8px 10px;
+    min-width: 270px;
+    transform: rotate(-0.5deg);
+  }
+  .weight-body { display: flex; flex-direction: column; gap: 4px; }
+  .pip-row { display: flex; align-items: center; gap: 10px; }
+  #weight-pips { display: flex; gap: 5px; align-items: center; }
+  .pip {
+    width: 13px; height: 13px; border-radius: 50%;
+    background: #D9CCB0;
+    border: 2.2px solid #211821;
+    transition: all 0.2s ease;
+  }
+  .pip.gold { background: #F9D95C; }
+  .pip.mint { background: #5AD69D; }
+  #weight-text {
+    font-size: 18px;
+    font-weight: 900;
+    color: #211821;
+    min-width: 46px;
+    text-align: right;
+  }
+
+  /* BOTTOM-CENTER CONTROLS HINT */
+  #controls-bar {
+    position: absolute;
+    bottom: 20px; left: 50%;
+    transform: translateX(-50%);
+    background: rgba(245, 232, 205, 0.92);
+    border: 2.5px solid #211821;
+    border-radius: 16px 14px 18px 13px;
+    padding: 6px 15px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #211821;
+    display: flex; gap: 12px; align-items: center;
+    box-shadow: 4px 5px 0 rgba(21, 15, 27, 0.44);
+    white-space: nowrap;
+  }
+  @media (max-width: 1160px) {
+    #controls-bar { bottom: 86px; padding: 5px 12px; font-size: 11px; }
+  }
+  #controls-bar kbd {
+    background: #FFF9EB;
+    color: #211821;
+    border: 1.8px solid #211821;
+    border-radius: 5px;
+    padding: 0 5px;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 11px;
+    font-weight: 800;
+  }
+
+  /* DYNAMIC GAMEPLAY BANNER */
+  #banner {
+    position: absolute;
+    top: 88px; left: 50%;
+    transform: translateX(-50%) translateY(-10px) rotate(0.4deg);
+    background: #F6EAD0;
+    color: #211821;
+    border: 3px solid #211821;
+    border-radius: 14px 18px 15px 12px;
+    padding: 8px 20px;
+    font-size: 14.5px;
+    font-weight: 800;
+    box-shadow: 5px 6px 0 rgba(21, 15, 27, 0.5);
+    opacity: 0;
+    transition: opacity 0.25s ease, transform 0.25s ease;
+    pointer-events: none;
+    text-align: center;
+  }
+  #banner.show { opacity: 1; transform: translateX(-50%) translateY(0) rotate(0.4deg); }
+  #banner.danger { background: #F25C66; color: #FFF9EB; }
+
+  /* INK LAYER INSPECTOR POPUP */
+  #layer-panel {
+    position: absolute;
+    top: 64px; right: 20px;
+    width: 248px;
+    background: #F5E8CD;
+    border: 3px solid #211821;
+    border-radius: 14px 18px 15px 12px;
+    padding: 12px 14px;
+    box-shadow: 5px 6px 0 rgba(21, 15, 27, 0.5);
+    pointer-events: auto;
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+  #layer-panel.open { display: flex; }
+  #layer-panel h4 {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #5C4454;
+    border-bottom: 2px dashed rgba(33,24,33,0.25);
+    padding-bottom: 5px;
+  }
+  #layer-panel label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  #layer-panel input[type="checkbox"] { accent-color: #955F89; width: 14px; height: 14px; }
+
+  @keyframes pulseShake {
+    0%, 100% { transform: translate(0, 0) rotate(0deg); }
+    25% { transform: translate(-2px, 1px) rotate(-4deg); }
+    75% { transform: translate(2px, -1px) rotate(4deg); }
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- CINEMATIC OPENING LETTERBOX BARS -->
+<div id="lb-top" class="letterbox"></div>
+<div id="lb-bot" class="letterbox"></div>
+
+<!-- ONE-LINE GOAL PROMPT -->
+<div id="goal-line">Bring the <span class="accent">egg</span> home. Don't wake the dragon.</div>
+
+<div id="hud-layer" class="hud-layer">
+  <!-- TOP-LEFT: HAND-INKED NOISE METER -->
+  <div id="hud-noise" class="ink-pill">
+    <div id="ear-badge" class="ear-badge">
+      <svg width="30" height="34" viewBox="0 0 32 36" fill="none">
+        <path d="M16 4C9.5 4 5 8.8 5 15.2C5 19.6 7.4 22.8 9.2 26.2C10.6 28.8 11.4 32 15.2 32C18.8 32 20.6 29.5 21.2 27C22 23.6 26.5 21 26.5 14.6C26.5 8.2 22 4 16 4Z" fill="#FFF8E8" stroke="#211821" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M11 14C11 10.6 13.4 8.5 16.5 8.5C19.6 8.5 21.8 10.8 21.8 14C21.8 16.5 19.8 18 18.2 19.2C16.8 20.2 16 21.4 16 23.2" stroke="#211821" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="15.5" cy="15.8" r="2.4" fill="#C97E62"/>
+      </svg>
+    </div>
+    <div class="noise-body">
+      <div class="noise-top">
+        <span class="hud-label">Noise Meter</span>
+        <span id="noise-tag" class="noise-state-tag">Quiet</span>
+      </div>
+      <div class="noise-track">
+        <div id="noise-dim"></div>
+        <div id="noise-needle"></div>
+        <svg id="dragon-crest" viewBox="0 0 40 40" fill="none">
+          <path d="M10 14L6 5L14 10L20 7L26 10L34 5L30 14L35 18L29 22L25 32L20 35L15 32L11 22L5 18L10 14Z" fill="#955F89" stroke="#211821" stroke-width="2.4" stroke-linejoin="round"/>
+          <path id="crest-eyes" d="M13 20L17 22M27 20L23 22" stroke="#FFF4D6" stroke-width="2.6" stroke-linecap="round"/>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOP-RIGHT ACTIONS -->
+  <div id="hud-top-right">
+    <button id="btn-intro" class="mini-btn" title="Replay wordless trailer opening pan">🎬 Intro</button>
+    <button id="btn-sound" class="mini-btn active">🔊 Sound</button>
+    <button id="btn-layers" class="mini-btn">✏️ Ink Layers</button>
+    <button id="btn-reset" class="mini-btn">↺ Reset</button>
+  </div>
+
+  <div id="layer-panel">
+    <h4>Storybook Ink Pipeline</h4>
+    <label><input type="checkbox" id="chk-boil" checked> Subtle Actor Ink Boil (Static BG)</label>
+    <label><input type="checkbox" id="chk-offreg" checked> Off-Register Gouache Fill</label>
+    <label><input type="checkbox" id="chk-hatch" checked> Fountain-Pen Cross-Hatching</label>
+    <label><input type="checkbox" id="chk-paper" checked> Cold-Press Watercolor Paper</label>
+    <label><input type="checkbox" id="chk-ripples" checked> Sketchy Stealth Sound Rings</label>
+  </div>
+
+  <div id="banner"></div>
+
+  <!-- BOTTOM-LEFT: SQUAD -->
+  <div id="hud-squad" class="ink-pill">
+    <div class="emblem-ring"><canvas id="squad-icon" width="50" height="50"></canvas></div>
+    <div class="squad-text">
+      <span class="hud-label">Squad</span>
+      <div class="squad-row">
+        <span id="squad-count" class="big-val">× 6</span>
+        <div class="candy-dots">
+          <i style="background:#F56A79"></i>
+          <i style="background:#5AD69D"></i>
+          <i style="background:#F9D95C"></i>
+          <i style="background:#6BA8F5"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BOTTOM-CENTER: CONTROLS -->
+  <div id="controls-bar">
+    <span><kbd>WASD</kbd> / <kbd>Mouse</kbd> Move</span>
+    <span><kbd>SHIFT</kbd> Sneak</span>
+    <span><kbd>SPACE</kbd> Dash</span>
+    <span><kbd>E</kbd> Drop Egg</span>
+  </div>
+
+  <!-- BOTTOM-RIGHT: EGG WEIGHT -->
+  <div id="hud-weight" class="ink-pill">
+    <div class="emblem-ring"><canvas id="egg-icon" width="50" height="50"></canvas></div>
+    <div class="weight-body">
+      <span id="weight-label" class="hud-label">Egg Weight</span>
+      <div class="pip-row">
+        <div id="weight-pips"></div>
+        <span id="weight-text">—</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const INK = '#211821';
+
+  // =========================================================
+  // 1. LIVE STORYBOOK PIPELINE TOGGLES
+  // =========================================================
+  const FX = {
+    boil: true,
+    offreg: true,
+    hatch: true,
+    paper: true,
+    ripples: true,
+    sound: true
+  };
+  document.getElementById('chk-boil').onchange    = e => FX.boil = e.target.checked;
+  document.getElementById('chk-offreg').onchange  = e => { FX.offreg = e.target.checked; rebuildBgFrames(); };
+  document.getElementById('chk-hatch').onchange   = e => { FX.hatch = e.target.checked; rebuildBgFrames(); };
+  document.getElementById('chk-paper').onchange   = e => FX.paper = e.target.checked;
+  document.getElementById('chk-ripples').onchange = e => FX.ripples = e.target.checked;
+
+  const layerPanel = document.getElementById('layer-panel');
+  const btnLayers = document.getElementById('btn-layers');
+  btnLayers.onclick = () => {
+    layerPanel.classList.toggle('open');
+    btnLayers.classList.toggle('active', layerPanel.classList.contains('open'));
+  };
+  const btnSound = document.getElementById('btn-sound');
+  btnSound.onclick = () => {
+    FX.sound = !FX.sound;
+    btnSound.textContent = FX.sound ? '🔊 Sound' : '🔇 Muted';
+    btnSound.classList.toggle('active', FX.sound);
+  };
+
+  // =========================================================
+  // 2. PROCEDURAL WEB AUDIO
+  // =========================================================
+  let audioCtx = null;
+  function initAudio() {
+    if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  }
+  function playTone(freq, dur, type = 'sine', vol = 0.08, slideTo = null) {
+    if (!FX.sound || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+    osc.type = type; osc.frequency.setValueAtTime(freq, now);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + dur);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(g); g.connect(audioCtx.destination);
+    osc.start(now); osc.stop(now + dur + 0.02);
+  }
+  function playRoar() { playTone(135, 0.55, 'sawtooth', 0.14, 52); playTone(190, 0.48, 'triangle', 0.11, 70); }
+  function playEarTwitchCue() { playTone(155, 0.18, 'triangle', 0.11, 115); setTimeout(() => playTone(640, 0.16, 'sine', 0.055, 820), 90); }
+  function playHatchFanfare() { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => setTimeout(() => playTone(f, 0.28, 'triangle', 0.11), i * 85)); }
+  function playPickup() { playTone(440, 0.14, 'triangle', 0.09, 660); }
+  function playBonk()   { playTone(220, 0.25, 'sawtooth', 0.12, 85); }
+  function playStep(sneak) { playTone(sneak ? 330 : 250, 0.05, 'sine', sneak ? 0.022 : 0.045, sneak ? 295 : 190); }
+
+  // =========================================================
+  // 3. HAND-INKED STORYBOOK DRAWING PRIMITIVES (ZERO AI BITMAPS!)
+  // =========================================================
+  function makeRng(s) {
+    let seed = (s | 0) || 1;
+    if (seed < 0) seed = -seed;
+    return () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  }
+
+  function sampleCubic(p0, p1, p2, p3, steps = 10) {
+    const res = [];
+    for (let i = 0; i < steps; i++) {
+      const t = i / steps, mt = 1 - t;
+      res.push([
+        mt*mt*mt*p0[0] + 3*mt*mt*t*p1[0] + 3*mt*t*t*p2[0] + t*t*t*p3[0],
+        mt*mt*mt*p0[1] + 3*mt*mt*t*p1[1] + 3*mt*t*t*p2[1] + t*t*t*p3[1]
+      ]);
+    }
+    return res;
+  }
+
+  function ovalPts(cx, cy, rx, ry, n = 18, rot = 0) {
+    const out = [], cr = Math.cos(rot), sr = Math.sin(rot);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const lx = Math.cos(a) * rx, ly = Math.sin(a) * ry;
+      out.push([cx + lx * cr - ly * sr, cy + lx * sr + ly * cr]);
+    }
+    return out;
+  }
+
+  function wobblePts(pts, closed, segLen, amp, rng) {
+    const out = [], n = closed ? pts.length : pts.length - 1;
+    for (let i = 0; i < n; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      const dist = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const steps = Math.max(1, Math.round(dist / segLen));
+      const nx = -(b[1] - a[1]) / (dist || 1), ny = (b[0] - a[0]) / (dist || 1);
+      for (let s = 0; s < steps; s++) {
+        const t = s / steps;
+        const w = (rng() - 0.5) * 2 * amp;
+        out.push([a[0] + (b[0] - a[0]) * t + nx * w, a[1] + (b[1] - a[1]) * t + ny * w]);
+      }
+    }
+    if (!closed) out.push(pts[pts.length - 1]);
+    return out;
+  }
+
+  function paintInkShape(g, pts, fillCol, opts = {}) {
+    const {
+      lineW = 3.8, wobble = 1.6, segLen = 16, offX = 2.6, offY = 2.8,
+      shadow = true, hatch = false, hatchDir = 0.72, seed = 101, strokeCol = INK
+    } = opts;
+    const rng = makeRng(seed);
+    const wPts = wobblePts(pts, true, segLen, wobble, rng);
+    const ox = FX.offreg ? offX : 0;
+    const oy = FX.offreg ? offY : 0;
+
+    g.save();
+    if (shadow) {
+      g.fillStyle = 'rgba(22, 16, 30, 0.30)';
+      g.beginPath();
+      wPts.forEach(([x, y], i) => i === 0 ? g.moveTo(x + 6, y + 8) : g.lineTo(x + 6, y + 8));
+      g.closePath(); g.fill();
+    }
+
+    if (fillCol) {
+      g.fillStyle = fillCol;
+      g.beginPath();
+      wPts.forEach(([x, y], i) => i === 0 ? g.moveTo(x + ox, y + oy) : g.lineTo(x + ox, y + oy));
+      g.closePath(); g.fill();
+
+      if (hatch && FX.hatch) {
+        g.save(); g.clip();
+        let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+        for (const [x, y] of wPts) {
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+        }
+        g.strokeStyle = 'rgba(33, 24, 33, 0.22)';
+        g.lineWidth = 1.8; g.lineCap = 'round';
+        const cx = (minX + maxX) * 0.5, cy = (minY + maxY) * 0.5;
+        const span = Math.max(maxX - minX, maxY - minY);
+        for (let h = -span; h < span; h += 10) {
+          g.beginPath();
+          g.moveTo(cx + h, cy + 6);
+          g.lineTo(cx + h + span * 0.55 * Math.cos(hatchDir), cy + 6 + span * 0.55 * Math.sin(hatchDir));
+          g.stroke();
+        }
+        g.restore();
+      }
+    }
+
+    g.strokeStyle = strokeCol; g.lineWidth = lineW; g.lineJoin = 'round'; g.lineCap = 'round';
+    g.beginPath();
+    wPts.forEach(([x, y], i) => i === 0 ? g.moveTo(x, y) : g.lineTo(x, y));
+    g.closePath(); g.stroke();
+    g.restore();
+  }
+
+  function inkLine(g, pts, lineW = 3.6, amp = 1.4, col = INK, seed = 77) {
+    const rng = makeRng(seed);
+    const wPts = wobblePts(pts, false, 12, amp, rng);
+    g.save();
+    g.strokeStyle = col; g.lineWidth = lineW; g.lineCap = 'round'; g.lineJoin = 'round';
+    g.beginPath();
+    wPts.forEach(([x, y], i) => i === 0 ? g.moveTo(x, y) : g.lineTo(x, y));
+    g.stroke(); g.restore();
+  }
+
+  // Cold-press watercolor paper tooth overlay pattern
+  function createWatercolorPaperPattern() {
+    const pc = document.createElement('canvas'); pc.width = 256; pc.height = 256;
+    const g = pc.getContext('2d');
+    const id = g.createImageData(256, 256);
+    const rng = makeRng(4242);
+    for (let i = 0; i < id.data.length; i += 4) {
+      const n = 132 + (rng() - 0.5) * 46;
+      id.data[i] = n + 4; id.data[i + 1] = n + 2; id.data[i + 2] = n - 3; id.data[i + 3] = 24;
+    }
+    g.putImageData(id, 0, 0);
+    g.strokeStyle = 'rgba(245, 232, 205, 0.045)';
+    for (let y = 0; y < 256; y += 5) {
+      g.beginPath(); g.moveTo(0, y); g.lineTo(256, y + (rng() - 0.5) * 2); g.stroke();
+    }
+    return pc;
+  }
+  const paperCanvas = createWatercolorPaperPattern();
+  let paperPattern = null;
+
+  // =========================================================
+  // 4. WORLD GEOMETRY & PRE-BAKED 3-FRAME BOILING WATERCOLOR BACKDROP
+  // =========================================================
+  const WORLD = { w: 1440, h: 820 };
+
+  const CAVERN_FLOOR = [
+    [130, 290], [270, 230], [430, 265], [535, 315],
+    [665, 240], [835, 120], [1165, 105], [1335, 225],
+    [1345, 515], [1205, 680], [925, 705], [665, 650],
+    [510, 560], [375, 610], [175, 600], [105, 460]
+  ];
+
+  function stepPolygon(pts, dist) {
+    const n = pts.length, out = [];
+    for (let i = 0; i < n; i++) {
+      const p = pts[(i - 1 + n) % n], c = pts[i], nx = pts[(i + 1) % n];
+      let n1x = c[1] - p[1], n1y = -(c[0] - p[0]); const l1 = Math.hypot(n1x, n1y) || 1; n1x /= l1; n1y /= l1;
+      let n2x = nx[1] - c[1], n2y = -(nx[0] - c[0]); const l2 = Math.hypot(n2x, n2y) || 1; n2x /= l2; n2y /= l2;
+      let bx = n1x + n2x, by = n1y + n2y; const bl = Math.hypot(bx, by) || 1; bx /= bl; by /= bl;
+      out.push([c[0] + bx * dist, c[1] + by * dist]);
+    }
+    return out;
+  }
+
+  const HOME_CENTER = { x: 268, y: 425, r: 122 };
+  const HOME_DOOR   = { x: 432, y: 425 };
+  const HOME_OUTER  = [[138, 306], [268, 250], [408, 286], [428, 425], [380, 578], [185, 574], [122, 452]];
+  const HOME_CREAM  = stepPolygon(HOME_OUTER, -26);
+
+  const PAPER_ROCKS = [
+    { x: 605, y: 318, r: 22 }, { x: 632, y: 300, r: 14 },
+    { x: 755, y: 615, r: 26 }, { x: 792, y: 632, r: 16 },
+    { x: 1185, y: 610, r: 25 }, { x: 478, y: 515, r: 19 }
+  ];
+
+  // Pre-bake 3 slightly different hand-wobbled watercolor cavern backdrops (6 FPS line boil at zero CPU cost!)
+  let bgFrames = [];
+  function rebuildBgFrames() {
+    bgFrames = [];
+    for (let f = 0; f < 3; f++) {
+      const bc = document.createElement('canvas');
+      bc.width = WORLD.w; bc.height = WORLD.h;
+      const g = bc.getContext('2d');
+      const rng = makeRng(9001 + f * 317);
+
+      // Cozy plum-indigo watercolor margin
+      g.fillStyle = '#332A3E';
+      g.fillRect(0, 0, WORLD.w, WORLD.h);
+      for (let i = 0; i < 30; i++) {
+        const bx = rng() * WORLD.w, by = rng() * WORLD.h, br = 120 + rng() * 220;
+        const gr = g.createRadialGradient(bx, by, 10, bx, by, br);
+        gr.addColorStop(0, i % 2 === 0 ? 'rgba(68, 56, 88, 0.18)' : 'rgba(26, 20, 36, 0.18)');
+        gr.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = gr; g.beginPath(); g.arc(bx, by, br, 0, Math.PI * 2); g.fill();
+      }
+
+      // Main hand-inked playable cavern floor
+      paintInkShape(g, CAVERN_FLOOR, '#433C54', { lineW: 5.4, wobble: 3.0, offX: 3.5, offY: 3.5, shadow: false, seed: 110 + f * 71 });
+
+      // Dry-brush wall edge hatching
+      if (FX.hatch) {
+        g.save();
+        g.strokeStyle = 'rgba(33, 24, 33, 0.28)'; g.lineWidth = 2.0; g.lineCap = 'round';
+        for (let i = 0; i < CAVERN_FLOOR.length; i++) {
+          const a = CAVERN_FLOOR[i], b = CAVERN_FLOOR[(i + 1) % CAVERN_FLOOR.length];
+          const cnt = Math.floor(Math.hypot(b[0] - a[0], b[1] - a[1]) / 18);
+          for (let k = 0; k < cnt; k++) {
+            const t = k / Math.max(1, cnt);
+            const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
+            g.beginPath();
+            g.moveTo(x + (rng() - 0.5) * 3, y + (rng() - 0.5) * 3);
+            g.lineTo(x + (x < 720 ? -18 : 18) + (rng() - 0.5) * 5, y + (y < 410 ? -16 : 16) + (rng() - 0.5) * 5);
+            g.stroke();
+          }
+        }
+        g.restore();
+      }
+
+      // Subtle sketchy floor slabs
+      for (const [idx, st] of [
+        [[465, 365], [568, 350], [582, 422], [478, 438]],
+        [[650, 265], [755, 250], [768, 315], [662, 330]],
+        [[780, 565], [905, 552], [918, 625], [792, 636]],
+      ].entries()) {
+        paintInkShape(g, st, '#4B445E', { lineW: 1.8, wobble: 2.0, offX: 2, offY: 2, shadow: false, seed: 300 + idx * 19 + f * 13 });
+      }
+
+      // Cozy Storybook Home Nest (sage green border + warm cream sketchbook floor!)
+      paintInkShape(g, HOME_OUTER, '#88A67E', { lineW: 4.5, wobble: 2.4, offX: 3, offY: 3, seed: 401 + f * 29 });
+      paintInkShape(g, HOME_CREAM, '#F5E8CD', { lineW: 3.4, wobble: 2.0, offX: 2, offY: 2, shadow: false, seed: 421 + f * 29 });
+
+      // Cute sketchy little rug stitches & HOME NEST hand-label
+      g.fillStyle = 'rgba(116, 94, 68, 0.72)';
+      g.font = '800 13px "Segoe UI", sans-serif';
+      g.textAlign = 'center';
+      g.fillText('HOME NEST', HOME_CENTER.x, HOME_CENTER.y + 92);
+
+      // Sketchy cavern rocks & cozy gold treasure bed beneath dragon!
+      for (const [idx, r] of PAPER_ROCKS.entries()) {
+        paintInkShape(g, ovalPts(r.x, r.y, r.r, r.r * 0.78, 8, idx * 0.6), '#6B627D', { lineW: 3.2, wobble: 1.8, hatch: true, seed: 500 + idx * 17 + f * 23 });
+      }
+      // Solid golden treasure mound under the dragon's sleeping nest!
+      paintInkShape(g, ovalPts(1055, 352, 185, 118, 16), '#E6B94C', { lineW: 4.0, wobble: 2.6, offX: 4, offY: 4, hatch: true, seed: 601 + f * 11 });
+      for (let i = 0; i < 22; i++) {
+        const a = (i / 22) * Math.PI * 2;
+        const cx = 1055 + Math.cos(a) * (154 + (i % 3) * 16);
+        const cy = 352 + Math.sin(a) * (96 + (i % 3) * 12);
+        const cr = 7 + (i % 3) * 2.5;
+        paintInkShape(g, ovalPts(cx, cy, cr, cr * 0.88, 9), i % 2 === 0 ? '#F9DC6D' : '#E8B142', { lineW: 2.4, wobble: 0.9, offX: 1.5, offY: 1.5, seed: 700 + i * 7 + f * 5 });
+      }
+
+      bgFrames.push(bc);
+    }
+  }
+  rebuildBgFrames();
+
+  function pointInPoly(px, py, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+      if (((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+  function keepInsideCavern(ent, margin = 20) {
+    const inner = stepPolygon(CAVERN_FLOOR, -margin);
+    if (pointInPoly(ent.x, ent.y, inner)) return;
+    let bestD2 = Infinity, bx = ent.x, by = ent.y;
+    for (let i = 0; i < inner.length; i++) {
+      const a = inner[i], b = inner[(i + 1) % inner.length];
+      const abx = b[0] - a[0], aby = b[1] - a[1], len2 = abx * abx + aby * aby || 1;
+      const t = Math.max(0, Math.min(1, ((ent.x - a[0]) * abx + (ent.y - a[1]) * aby) / len2));
+      const px = a[0] + abx * t, py = a[1] + aby * t;
+      const d2 = (ent.x - px) ** 2 + (ent.y - py) ** 2;
+      if (d2 < bestD2) { bestD2 = d2; bx = px; by = py; }
+    }
+    ent.x = bx; ent.y = by;
+  }
+
+  // =========================================================
+  // 5. NATIVE HAND-INKED ENTITY RENDERERS (Robots, Eggs, Articulated Dragon!)
+  // =========================================================
+  const SHAPES = ['round', 'square', 'droplet', 'hexagon'];
+  const PALETTE = ['#F56A79', '#5AD69D', '#F9D95C', '#6BA8F5', '#F79454'];
+
+  function drawHandInkedRobot(g, b, boilFrame, panic, nervous) {
+    const r = 21;
+    let pts = [];
+    if (b.shape === 'round') pts = ovalPts(0, 0, r, r * 0.96, 16);
+    else if (b.shape === 'square') pts = [[-18,-18],[0,-19],[18,-18],[19,0],[18,18],[0,19],[-18,18],[-19,0]];
+    else if (b.shape === 'droplet') pts = [[0,-25],[11,-11],[19,2],[19,12],[12,21],[0,23],[-12,21],[-19,12],[-19,2],[-11,-11]];
+    else for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 - Math.PI / 2; pts.push([Math.cos(a) * 22, Math.sin(a) * 22]); }
+
+    paintInkShape(g, pts, b.colorHex, { lineW: 3.1, wobble: 1.0, segLen: 12, offX: 2.2, offY: 2.2, shadow: false, seed: b.seed + boilFrame * 31 });
+    // Sketchy chalk gloss stroke
+    inkLine(g, [[-10, b.shape === 'droplet' ? -2 : -10], [-4, b.shape === 'droplet' ? -6 : -12]], 3.2, 0.5, 'rgba(255,255,255,0.75)', b.seed + boilFrame);
+
+    // Goofy slightly asymmetrical hand-drawn white eyes!
+    const ey = b.shape === 'droplet' ? 5 : 1;
+    const eyeScale = panic ? 1.18 : (nervous ? 1.08 : 1.0);
+    const pupR = panic ? 2.0 : 2.5;
+    for (const [ex, er] of [[-6.8, 6.2 * eyeScale], [6.8, 5.7 * eyeScale]]) {
+      if (b.blinking > 0 && !panic) {
+        inkLine(g, [[ex - 4, ey], [ex + 4, ey]], 2.6, 0.5, INK, b.seed);
+      } else {
+        paintInkShape(g, ovalPts(ex, ey, er, er * 1.04, 12), '#FFFFFF', { lineW: 2.2, wobble: 0.5, segLen: 8, offX: 0.6, offY: 0.6, shadow: false, seed: b.seed + boilFrame * 7 });
+        g.fillStyle = INK;
+        g.beginPath();
+        g.arc(ex + b.lookX * (er - pupR - 0.8), ey + b.lookY * (er - pupR - 0.8), pupR, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    // Cute comic cyan sweat drop when nervous or chased!
+    if ((panic || nervous) && (b.seed % 2 === 0)) {
+      const sy = -18 + Math.sin(state.time * 10 + b.phase) * 3;
+      paintInkShape(g, [[-24, sy - 6], [-30, sy + 2], [-25, sy + 7], [-20, sy + 1]], '#7CE8F8', { lineW: 2.0, wobble: 0.5, shadow: false, seed: b.seed + boilFrame });
+    }
+  }
+
+  function drawHandInkedEgg(g, egg, boilFrame, lifted = false) {
+    const rx = egg.rx, ry = egg.ry;
+    g.save();
+    const pulse = 1 + 0.06 * Math.sin(state.time * 3 + egg.x);
+    const gr = g.createRadialGradient(egg.x, egg.y, 6, egg.x, egg.y, rx * 2.0 * pulse);
+    gr.addColorStop(0, egg.glow); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(egg.x, egg.y, rx * 2.0 * pulse, 0, Math.PI * 2); g.fill();
+
+    // Soft ground shadow
+    g.fillStyle = 'rgba(22, 16, 30, 0.36)';
+    g.beginPath(); g.ellipse(egg.x + 4, egg.y + ry * 0.82, rx * 0.92, ry * 0.34, 0, 0, Math.PI * 2); g.fill();
+
+    g.translate(egg.x, egg.y - (lifted ? 8 : 0));
+    g.rotate(egg.wobble * 0.11);
+
+    const pts = [];
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2, ny = Math.sin(a);
+      pts.push([Math.cos(a) * rx * (1 + 0.12 * ny), ny * ry]);
+    }
+    paintInkShape(g, pts, egg.fillCol, { lineW: 3.6, wobble: 1.2, segLen: 12, offX: 2.5, offY: 2.5, shadow: false, hatch: true, seed: egg.seed + boilFrame * 19 });
+    // Metallic alloy center band + teal gem
+    paintInkShape(g, [
+      [-rx * 1.0, -ry * 0.1], [rx * 1.0, -ry * 0.1],
+      [rx * 1.02, ry * 0.16], [-rx * 1.02, ry * 0.16]
+    ], egg.bandCol, { lineW: 2.8, wobble: 0.9, offX: 1.2, offY: 1.2, shadow: false, seed: egg.seed + 5 + boilFrame * 13 });
+    paintInkShape(g, ovalPts(0, 2, rx * 0.24, rx * 0.24, 10), egg.gemCol, { lineW: 2.4, wobble: 0.5, shadow: false, seed: egg.seed + 9 + boilFrame });
+    // Dry-brush gouache white specular slashes
+    inkLine(g, [[-rx * 0.44, -ry * 0.50], [-rx * 0.28, -ry * 0.18]], 5.0, 0.9, 'rgba(255,253,245,0.88)', egg.seed + boilFrame);
+    inkLine(g, [[-rx * 0.50, ry * 0.32], [-rx * 0.38, ry * 0.56]], 3.6, 0.9, 'rgba(255,253,245,0.72)', egg.seed + 3 + boilFrame);
+
+    // Sketchy sparkle ticks around gleaming egg!
+    for (const ang of [-2.3, -1.8, -0.7, 0.45]) {
+      const sp = 1 + 0.14 * Math.sin(state.time * 4.5 + ang * 3);
+      inkLine(g, [
+        [Math.cos(ang) * rx * 1.18 * sp, Math.sin(ang) * ry * 1.12 * sp],
+        [Math.cos(ang) * rx * 1.44 * sp, Math.sin(ang) * ry * 1.35 * sp]
+      ], 2.5, 0.5, '#FFF5D2', egg.seed + boilFrame);
+    }
+    g.restore();
+  }
+
+  // ARTICULATED MULTI-PART HAND-INKED STORYBOOK DRAGON (REAL MOVING EAR, EYELID, WING & JAW!)
+  function drawStorybookDragon(g, dr, boilFrame) {
+    g.save();
+    const t = state.time;
+
+    if (dr.mode === 'sleeping' || dr.mode === 'stirring') {
+      const breath = Math.sin(t * 2.0);
+      const tw = dr.earTwitchTimer > 0
+        ? Math.sin(dr.earTwitchTimer * 36) * Math.min(1, dr.earTwitchTimer * 1.5)
+        : 0;
+      const jitX = dr.mode === 'stirring' ? Math.sin(t * 34) * 2.4 : 0;
+      const jitY = dr.mode === 'stirring' ? Math.cos(t * 40) * 1.8 : 0;
+
+      g.translate(dr.x + jitX, dr.y + jitY);
+      g.scale(0.60, 0.60); // Clean diorama scale matching our cavern!
+
+      // 1. Plump curled storybook torso (breathes independently!)
+      g.save();
+      g.scale(1 + breath * 0.025, 1 - breath * 0.02);
+      const bodyPts = [
+        ...sampleCubic([-215, 35], [-245, -135], [-75, -265], [115, -238], 14),
+        ...sampleCubic([115, -238], [285, -212], [345, -40], [295, 120], 14),
+        ...sampleCubic([295, 120], [245, 255], [45, 268], [-125, 212], 12),
+        ...sampleCubic([-125, 212], [-230, 178], [-255, 105], [-215, 35], 10),
+      ];
+      paintInkShape(g, bodyPts, '#7E4D73', { lineW: 6.0, wobble: 2.2, offX: 5, offY: 5, hatch: true, seed: 801 + boilFrame * 17 });
+
+      // Striped warm cream-ochre belly
+      const bellyPts = [
+        ...sampleCubic([-125, 88], [-30, 155], [125, 145], [195, 65], 10),
+        ...sampleCubic([195, 65], [145, 22], [10, 12], [-125, 88], 8),
+      ];
+      paintInkShape(g, bellyPts, '#E8BE82', { lineW: 4.5, wobble: 1.8, offX: 3, offY: 3, shadow: false, seed: 805 + boilFrame * 13 });
+      for (const [x1, y1, x2, y2] of [[-55, 68, -68, 122], [8, 52, -4, 134], [72, 48, 60, 130], [132, 54, 122, 112]]) {
+        inkLine(g, [[x1, y1], [x2, y2]], 3.4, 1.3, 'rgba(33,24,33,0.45)', 810 + boilFrame);
+      }
+
+      // Wrapping tail + spade tip
+      const tailPts = [
+        ...sampleCubic([270, 58], [305, 188], [175, 272], [10, 260], 12),
+        ...sampleCubic([10, 260], [-120, 250], [-235, 218], [-286, 168], 10),
+        ...sampleCubic([-286, 168], [-225, 176], [-135, 186], [-15, 188], 10),
+        ...sampleCubic([-15, 188], [118, 190], [212, 145], [225, 48], 8),
+      ];
+      paintInkShape(g, tailPts, '#8A557E', { lineW: 5.2, wobble: 2.0, offX: 4, offY: 4, shadow: false, seed: 815 + boilFrame * 19 });
+      paintInkShape(g, [[-275, 172], [-348, 178], [-302, 138], [-334, 108], [-264, 138]], '#9E6692', { lineW: 4.6, wobble: 1.6, seed: 820 + boilFrame });
+
+      // Dorsal golden spines
+      for (const [idx, [sx, sy, ang]] of [
+        [-65, -206, -0.35], [10, -226, -0.08], [88, -232, 0.18], [162, -216, 0.48],
+        [228, -176, 0.85], [278, -112, 1.25], [306, -32, 1.62], [304, 52, 1.98],
+        [272, 134, 2.38], [212, 200, 2.75], [132, 240, 3.05], [44, 255, 3.25], [-46, 248, 3.40]
+      ].entries()) {
+        g.save(); g.translate(sx, sy); g.rotate(ang);
+        paintInkShape(g, [[-15, 10], [0, -22], [15, 10]], '#F2C166', { lineW: 3.6, wobble: 1.1, offX: 2, offY: 2, shadow: false, seed: 830 + idx * 3 + boilFrame });
+        g.restore();
+      }
+
+      // 2. Hinged Draped Wing Blanket (rises gently on inhale!)
+      g.save();
+      g.translate(-10, -90);
+      g.rotate(breath * 0.045);
+      g.translate(10, 90);
+      const wingPts = [
+        ...sampleCubic([-20, -108], [85, -185], [218, -195], [298, -115], 10),
+        [342, 48],
+        ...sampleCubic([342, 48], [272, 32], [222, 48], [178, 86], 6),
+        ...sampleCubic([178, 86], [132, 52], [82, 55], [38, 82], 6),
+        ...sampleCubic([38, 82], [-18, 28], [-42, -40], [-20, -108], 6),
+      ];
+      paintInkShape(g, wingPts, '#9C6590', { lineW: 5.2, wobble: 2.0, offX: 4, offY: 4, hatch: true, seed: 870 + boilFrame * 11 });
+      inkLine(g, [[4, -92], [336, 44]], 4.2, 1.5, INK, 872 + boilFrame);
+      inkLine(g, [[2, -82], [178, 82]], 3.8, 1.5, INK, 874 + boilFrame);
+      inkLine(g, [[-6, -74], [42, 78]], 3.6, 1.5, INK, 876 + boilFrame);
+      paintInkShape(g, [[276, -118], [312, -152], [312, -104]], '#FAF0DB', { lineW: 3.6, wobble: 1.0, shadow: false, seed: 878 + boilFrame });
+      g.restore();
+      g.restore(); // end breathing body
+
+      // Cozy front paw under chin
+      paintInkShape(g, ovalPts(-196, 114, 60, 34, 12, -0.18), '#8C5880', { lineW: 5.0, wobble: 1.8, seed: 880 + boilFrame * 7 });
+      for (const [cx, cy] of [[-252, 98], [-254, 118], [-244, 136]]) {
+        paintInkShape(g, [[cx, cy - 7], [cx - 24, cy + 1], [cx + 2, cy + 7]], '#FAF0DB', { lineW: 3.4, wobble: 1.0, shadow: false, seed: 885 + boilFrame });
+      }
+
+      // 3. ARTICULATED SLEEPING DRAGON HEAD + REAL TWITCHING EAR FLAP!
+      g.save();
+      g.translate(-145, 22);
+      g.rotate(-0.24 + tw * 0.045 + breath * 0.015);
+
+      const h1 = [...sampleCubic([24, -52], [92, -118], [185, -125], [232, -62], 8), ...sampleCubic([232, -62], [172, -82], [105, -62], [54, -22], 8)];
+      const h2 = [...sampleCubic([2, -66], [58, -148], [152, -168], [212, -118], 8), ...sampleCubic([212, -118], [148, -125], [82, -96], [36, -42], 8)];
+      paintInkShape(g, h1, '#E8BA5F', { lineW: 4.6, wobble: 1.5, seed: 890 + boilFrame });
+      paintInkShape(g, h2, '#F7D272', { lineW: 4.6, wobble: 1.5, seed: 892 + boilFrame });
+
+      // REAL HINGED EAR FLAP — PHYSICALLY PERKS & TWITCHES ON FIRST NOISE!!
+      g.save();
+      g.translate(44, -14);
+      g.rotate(tw * 0.58 - (dr.earTwitchTimer > 0 ? 0.35 : 0)); // Perks sharply up & flicks!
+      paintInkShape(g, [[-6, -8], [76, -34], [30, 26]], dr.earTwitchTimer > 0 ? '#F9D95C' : '#A36B96', { lineW: 4.6, wobble: 1.4, shadow: false, seed: 896 + boilFrame });
+      // Golden hearing arcs radiating right off the twitching ear!
+      if (dr.earTwitchTimer > 0) {
+        const ea = Math.min(1, dr.earTwitchTimer * 1.5);
+        g.save();
+        g.strokeStyle = `rgba(255, 226, 112, ${ea.toFixed(2)})`;
+        g.lineWidth = 5.5; g.lineCap = 'round';
+        for (let k = 0; k < 2; k++) {
+          const rr = 22 + k * 18 + Math.abs(tw) * 9;
+          g.beginPath(); g.arc(62, -32, rr, -0.95, 0.25); g.stroke();
+        }
+        g.restore();
+      }
+      g.restore();
+
+      const headPts = [
+        ...sampleCubic([64, -46], [22, -76], [-48, -66], [-108, -26], 10),
+        ...sampleCubic([-108, -26], [-158, 6], [-182, 34], [-168, 68], 8),
+        ...sampleCubic([-168, 68], [-150, 98], [-94, 96], [-34, 78], 8),
+        ...sampleCubic([-34, 78], [28, 60], [78, 24], [64, -46], 8),
+      ];
+      paintInkShape(g, headPts, '#955F89', { lineW: 5.6, wobble: 2.0, offX: 4, offY: 4, seed: 900 + boilFrame * 7 });
+
+      // Cozy rosy cheek + yellow eyebrow
+      g.fillStyle = 'rgba(245, 118, 134, 0.36)';
+      g.beginPath(); g.ellipse(-55, 38, 24, 14, -0.15, 0, Math.PI * 2); g.fill();
+      paintInkShape(g, [[-54, -28], [16, -44], [24, -24], [-42, -8]], '#F7D259', { lineW: 3.2, wobble: 1.1, shadow: false, seed: 904 + boilFrame });
+
+      // REAL EYELID: Shut peacefully while sleeping, CRACKS HALF-OPEN WITH GLOWING GOLDEN EYE WHEN STIRRING!!
+      if (dr.mode === 'stirring') {
+        paintInkShape(g, ovalPts(-14, 10, 26, 13, 10, -0.08), '#FFD447', { lineW: 4.0, wobble: 0.8, shadow: false, seed: 908 + boilFrame });
+        g.fillStyle = INK;
+        g.beginPath(); g.ellipse(-18, 10, 5.5, 11, 0, 0, Math.PI * 2); g.fill();
+      } else {
+        inkLine(g, [[-48, 4], [-14, 18], [18, 0]], 6.0, 1.3, INK, 910 + boilFrame);
+      }
+      inkLine(g, [[-146, 66], [-88, 74], [-36, 54]], 3.8, 1.3, INK, 912 + boilFrame);
+      inkLine(g, [[-146, 36], [-140, 32]], 5.5, 0.7, INK, 914 + boilFrame);
+
+      // Little sleeping warm puff on exhale!
+      if (breath > 0.25 && dr.mode === 'sleeping') {
+        const puffS = 0.6 + breath * 0.5;
+        paintInkShape(g, ovalPts(-166, 56, 12 * puffS, 9 * puffS, 8), '#F79A4A', { lineW: 2.8, wobble: 0.9, shadow: false, seed: 916 + boilFrame });
+      }
+      g.restore(); // end head
+    } else {
+      // =========================================================
+      // AWAKE & CHASING ARTICULATED HAND-INKED STORYBOOK DRAGON!!
+      // (Flapping wings, roaring open jaw, glowing fierce eyes, lunging paws!)
+      // =========================================================
+      const flap = Math.sin(t * 16);
+      const lunge = Math.sin(t * 12);
+      g.translate(dr.x, dr.y + lunge * 5);
+      g.scale(dr.facing < 0 ? 0.58 : -0.58, 0.58);
+      g.rotate(lunge * 0.05);
+
+      // Sweeping S-wave chasing tail
+      const sw = Math.sin(t * 11) * 32;
+      const cTail = [
+        [70, -10], [185, -25 + sw * 0.4], [285, 10 + sw], [350, -15 + sw * 1.2],
+        [295, 55 + sw * 0.8], [185, 42 + sw * 0.3], [70, 58]
+      ];
+      paintInkShape(g, cTail, '#86527A', { lineW: 5.5, wobble: 2.0, offX: 4, offY: 4, seed: 940 + boilFrame });
+
+      // Two Flapping Hand-Inked Bat Wings (upper & lower!)
+      for (const side of [-1, 1]) {
+        g.save();
+        g.translate(22, side * 32);
+        g.rotate(side * (0.25 + flap * 0.38));
+        const wPts = [[0, 0], [88, side * 142], [188, side * 125], [132, side * 66], [96, side * 96], [42, side * 42]];
+        paintInkShape(g, wPts, '#A26B96', { lineW: 5.2, wobble: 2.0, hatch: true, seed: 945 + side * 3 + boilFrame });
+        inkLine(g, [[6, side * 6], [178, side * 120]], 4.0, 1.4, INK, 949 + boilFrame);
+        g.restore();
+      }
+
+      // Charging torso + golden striped belly
+      paintInkShape(g, ovalPts(20, 14, 118, 72, 16, 0.08), '#7E4D73', { lineW: 5.8, wobble: 2.2, hatch: true, seed: 952 + boilFrame });
+      paintInkShape(g, ovalPts(10, 32, 76, 36, 12, 0.06), '#E8BE82', { lineW: 4.0, wobble: 1.5, shadow: false, seed: 955 + boilFrame });
+
+      // Reaching front clawed paws alternating as it chases!
+      for (const [idx, side] of [-1, 1].entries()) {
+        const reach = Math.sin(t * 14 + idx * Math.PI) * 20;
+        const px = -92 + reach, py = 36 + side * 48;
+        paintInkShape(g, ovalPts(px, py, 38, 22, 10, side * 0.2), '#8E5982', { lineW: 4.6, wobble: 1.4, seed: 960 + idx + boilFrame });
+        for (const co of [-10, 0, 10]) {
+          paintInkShape(g, [[px - 32, py + co - 4], [px - 52, py + co], [px - 32, py + co + 4]], '#FAF0DB', { lineW: 3.0, wobble: 0.8, shadow: false, seed: 964 + boilFrame });
+        }
+      }
+
+      // Roaring Open-Jaw Head + Swept Horns + Glowing Golden Angry Eyes!
+      g.save();
+      g.translate(-108, -12);
+      // Lower hinged roaring jaw
+      g.save();
+      g.rotate(-0.18 - Math.abs(lunge) * 0.14);
+      paintInkShape(g, [[20, 22], [-96, 54], [-72, 78], [26, 48]], '#7A496F', { lineW: 5.0, wobble: 1.5, seed: 970 + boilFrame });
+      // Angry open mouth crimson interior + cream fangs!
+      paintInkShape(g, [[-12, 22], [-86, 48], [-82, 18]], '#C93848', { lineW: 3.4, wobble: 1.0, shadow: false, seed: 972 + boilFrame });
+      g.restore();
+
+      // Swept-back horns
+      paintInkShape(g, [[22, -32], [86, -95], [150, -86], [76, -50], [38, -16]], '#F7D272', { lineW: 4.6, wobble: 1.5, seed: 974 + boilFrame });
+      paintInkShape(g, [[4, -42], [58, -118], [126, -122], [58, -74], [24, -28]], '#E8BA5F', { lineW: 4.6, wobble: 1.5, seed: 976 + boilFrame });
+
+      // Upper skull & snout
+      paintInkShape(g, [[-116, -4], [-56, -56], [42, -52], [52, 18], [-104, 24]], '#965F89', { lineW: 5.6, wobble: 1.8, seed: 978 + boilFrame });
+      // White fangs
+      paintInkShape(g, [[-98, 22], [-88, 42], [-78, 22]], '#FAF0DB', { lineW: 3.0, wobble: 0.7, shadow: false, seed: 980 + boilFrame });
+      paintInkShape(g, [[-64, 22], [-56, 38], [-48, 22]], '#FAF0DB', { lineW: 3.0, wobble: 0.7, shadow: false, seed: 981 + boilFrame });
+
+      // Fierce glowing amber eyes + furrowed angry yellow brow!
+      paintInkShape(g, ovalPts(-34, -14, 20, 14, 10, 0.25), '#FFD447', { lineW: 3.8, wobble: 0.8, shadow: false, seed: 982 + boilFrame });
+      g.fillStyle = '#D92638'; g.beginPath(); g.ellipse(-40, -14, 5, 10, 0.1, 0, Math.PI * 2); g.fill();
+      paintInkShape(g, [[-66, -38], [6, -18], [-4, -40], [-60, -50]], '#F7D259', { lineW: 3.4, wobble: 1.0, shadow: false, seed: 984 + boilFrame });
+      g.restore();
+    }
+    g.restore();
+  }
+
+  // Draw crisp hand-inked icons inside HUD canvas emblems!
+  function drawHudEmblems(eggObj) {
+    const sc = document.getElementById('squad-icon');
+    const sg = sc.getContext('2d');
+    sg.clearRect(0, 0, 50, 50);
+    sg.save(); sg.translate(25, 25); sg.scale(0.84, 0.84);
+    drawHandInkedRobot(sg, { shape: 'round', colorHex: '#F56A79', lookX: 0.5, lookY: -0.1, blinking: 0, seed: 11, phase: 0 }, 0, false, false);
+    sg.restore();
+
+    const ec = document.getElementById('egg-icon');
+    const eg = ec.getContext('2d');
+    eg.clearRect(0, 0, 50, 50);
+    const eRef = eggObj || { fillCol: '#E8ECF0', bandCol: '#F2C15A', gemCol: '#7CE8D8', seed: 22 };
+    const pts = [];
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2, ny = Math.sin(a);
+      pts.push([25 + Math.cos(a) * 14 * (1 + 0.12 * ny), 25 + ny * 18]);
+    }
+    paintInkShape(eg, pts, eRef.fillCol, { lineW: 2.6, wobble: 0.8, offX: 1.2, offY: 1.2, shadow: false, seed: eRef.seed });
+    paintInkShape(eg, [[11, 23], [39, 23], [39, 28], [11, 28]], eRef.bandCol, { lineW: 2.0, wobble: 0.5, offX: 0.5, offY: 0.5, shadow: false, seed: eRef.seed + 2 });
+    paintInkShape(eg, ovalPts(25, 25.5, 4.2, 4.2, 8), eRef.gemCol, { lineW: 1.8, wobble: 0.4, shadow: false, seed: eRef.seed + 4 });
+  }
+
+  // =========================================================
+  // 6. OPENING CAMERA PAN TIMELINE (Wordless Trailer Opener!)
+  // =========================================================
+  function easeInOutCubic(t) { t = Math.max(0, Math.min(1, t)); return t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3) / 2; }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  const INTRO_KEYS = [
+    [0.00,  288, 425, 1.80],
+    [0.95,  288, 425, 1.76],
+    [2.25,  795, 505, 1.62],
+    [2.85,  795, 505, 1.60],
+    [4.10, 1055, 345, 1.52],
+    [4.85, 1055, 345, 1.50],
+    [6.10,  720, 410, 1.00],
+  ];
+  const INTRO_DURATION = INTRO_KEYS[INTRO_KEYS.length - 1][0];
+
+  function evalIntroCamera(t) {
+    if (t >= INTRO_DURATION) return { x: 720, y: 410, zoom: 1.0 };
+    for (let i = 0; i < INTRO_KEYS.length - 1; i++) {
+      const a = INTRO_KEYS[i], b = INTRO_KEYS[i + 1];
+      if (t >= a[0] && t <= b[0]) {
+        const u = easeInOutCubic((t - a[0]) / Math.max(0.001, b[0] - a[0]));
+        return { x: lerp(a[1], b[1], u), y: lerp(a[2], b[2], u), zoom: lerp(a[3], b[3], u) };
+      }
+    }
+    return { x: 720, y: 410, zoom: 1.0 };
+  }
+
+  // =========================================================
+  // 7. GAMEPLAY STATE
+  // =========================================================
+  const keys = {};
+  const mouse = { x: 0, y: 0, down: false, worldX: 0, worldY: 0 };
+  let bannerTimer = 0, goalTimer = 0;
+  let state = null;
+
+  function showBanner(msg, isDanger = false, dur = 2.8) {
+    const el = document.getElementById('banner');
+    el.textContent = msg;
+    el.classList.toggle('danger', isDanger);
+    el.classList.add('show');
+    bannerTimer = dur;
+  }
+  function showOneLineGoal(dur = 4.6) {
+    document.getElementById('goal-line').classList.add('show');
+    goalTimer = dur;
+  }
+  function setIntroChrome(inIntro) {
+    document.getElementById('lb-top').classList.toggle('hidden-top', !inIntro);
+    document.getElementById('lb-bot').classList.toggle('hidden-bot', !inIntro);
+    document.getElementById('hud-layer').classList.toggle('visible', !inIntro);
+  }
+
+  function createBot(x, y, idx) {
+    return {
+      x, y, vx: 0, vy: 0,
+      shape: SHAPES[idx % SHAPES.length],
+      colorHex: PALETTE[idx % PALETTE.length],
+      seed: 100 + idx * 37,
+      phase: Math.random() * Math.PI * 2,
+      blinkTimer: 1.2 + Math.random() * 3.0,
+      blinking: 0,
+      lookX: 1, lookY: 0,
+      popScale: 1, hopZ: 0
+    };
+  }
+
+  function startIntroPan() {
+    if (!state) return;
+    state.intro = { active: true, t: 0, skipping: false, skipStart: null, skipT: 0 };
+    document.getElementById('goal-line').classList.remove('show');
+    document.getElementById('banner').classList.remove('show');
+    goalTimer = 0; bannerTimer = 0;
+    setIntroChrome(true);
+  }
+  function skipIntroSmoothly() {
+    if (!state || !state.intro.active || state.intro.skipping) return;
+    state.intro.skipping = true;
+    state.intro.skipStart = evalIntroCamera(state.intro.t);
+    state.intro.skipT = 0;
+  }
+
+  function resetGame(playIntro = true) {
+    const startBots = [];
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      startBots.push(createBot(HOME_CENTER.x + Math.cos(a) * 34, HOME_CENTER.y + Math.sin(a) * 34, i));
+    }
+    state = {
+      time: 0,
+      intro: { active: playIntro, t: 0, skipping: false, skipStart: null, skipT: 0 },
+      cam: { x: playIntro ? 288 : 720, y: playIntro ? 425 : 410, zoom: playIntro ? 1.80 : 1.0 },
+      leader: { x: HOME_CENTER.x + 28, y: HOME_CENTER.y, vx: 0, vy: 0 },
+      bots: startBots,
+      eggs: [
+        {
+          id: 'small', name: 'Small Egg', seed: 21,
+          x: 695, y: 455, weight: 2, radius: 24, rx: 21, ry: 28,
+          fillCol: '#E8ECF0', bandCol: '#F2C15A', gemCol: '#7CE8D8',
+          glow: 'rgba(124, 232, 216, 0.30)', rewardBots: 1,
+          carried: false, hatched: false, wobble: 0, warnTimer: 0
+        },
+        {
+          id: 'big', name: 'Big Egg', seed: 42,
+          x: 880, y: 555, weight: 5, radius: 33, rx: 28, ry: 37,
+          fillCol: '#F5CE6C', bandCol: '#E59746', gemCol: '#7CE8D8',
+          glow: 'rgba(249, 217, 92, 0.34)', rewardBots: 1,
+          carried: false, hatched: false, wobble: 0, warnTimer: 0
+        },
+        {
+          id: 'dragon', name: 'Dragon Egg', seed: 63,
+          x: 1188, y: 515, weight: 8, radius: 40, rx: 35, ry: 46,
+          fillCol: '#694A78', bandCol: '#F5CE6C', gemCol: '#7CE8F8',
+          glow: 'rgba(130, 235, 248, 0.38)', rewardBots: 2,
+          carried: false, hatched: false, wobble: 0, warnTimer: 0
+        }
+      ],
+      carriedEgg: null,
+      dragon: {
+        x: 1050, y: 318, homeX: 1050, yHome: 318,
+        mode: 'sleeping', facing: -1, angle: 0,
+        awakeTimer: 0, zzzTimer: 0.35, flameTimer: 0, earTwitchTimer: 0
+      },
+      noise: 0,
+      firstNoiseTriggered: false,
+      noiseFlashTimer: 0,
+      rippleTimer: 0,
+      ripples: [],
+      particles: [],
+      hatching: null,
+      shake: 0,
+      invuln: 0
+    };
+    document.getElementById('hud-noise').classList.remove('first-flash');
+    document.getElementById('ear-badge').classList.remove('flash');
+    document.getElementById('dragon-crest').classList.remove('twitch');
+    document.getElementById('banner').classList.remove('show');
+    document.getElementById('goal-line').classList.remove('show');
+    bannerTimer = 0; goalTimer = 0;
+    setIntroChrome(playIntro);
+    if (!playIntro) showOneLineGoal(4.6);
+    drawHudEmblems(state.eggs[0]);
+    updateHUD();
+  }
+
+  document.getElementById('btn-reset').onclick = () => { initAudio(); resetGame(true); };
+  document.getElementById('btn-intro').onclick = () => { initAudio(); startIntroPan(); };
+
+  // =========================================================
+  // 8. INPUT HANDLING
+  // =========================================================
+  window.addEventListener('keydown', e => {
+    initAudio();
+    const k = e.key.toLowerCase();
+    if (state && state.intro.active && state.intro.t > 0.6 && ['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright',' '].includes(k)) {
+      skipIntroSmoothly();
+    }
+    keys[k] = true;
+    if (e.key === 'Shift') keys.shift = true;
+    if (e.code === 'Space') { keys.space = true; e.preventDefault(); }
+    if (k === 'e' && state && state.carriedEgg) {
+      state.carriedEgg.carried = false;
+      state.carriedEgg = null;
+      playTone(300, 0.12, 'triangle', 0.08, 190);
+      showBanner('Egg dropped! Run for cover!', false, 1.8);
+      updateHUD();
+    }
+    if (k === 'r') resetGame(true);
+    if (k === 'v') btnLayers.click();
+    if (k === 'm') btnSound.click();
+  });
+  window.addEventListener('keyup', e => {
+    const k = e.key.toLowerCase();
+    keys[k] = false;
+    if (e.key === 'Shift') keys.shift = false;
+    if (e.code === 'Space') keys.space = false;
+  });
+  canvas.addEventListener('pointerdown', e => {
+    initAudio();
+    if (state && state.intro.active && state.intro.t > 0.6) { skipIntroSmoothly(); return; }
+    mouse.down = true; mouse.x = e.clientX; mouse.y = e.clientY;
+  });
+  window.addEventListener('pointermove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+  window.addEventListener('pointerup', () => mouse.down = false);
+
+  // =========================================================
+  // 9. PARTICLES
+  // =========================================================
+  function spawnZzz(x, y) {
+    state.particles.push({
+      type: 'zzz', x, y, vx: -14 - Math.random() * 14, vy: -22 - Math.random() * 12,
+      rot: (Math.random() - 0.5) * 0.35, size: 20 + Math.random() * 12, life: 0, maxLife: 2.3
+    });
+  }
+  function spawnFlame(x, y, dirAngle) {
+    const spread = (Math.random() - 0.5) * 0.52, spd = 165 + Math.random() * 115;
+    state.particles.push({
+      type: 'flame', x, y, vx: Math.cos(dirAngle + spread) * spd, vy: Math.sin(dirAngle + spread) * spd,
+      rot: dirAngle + spread, size: 13 + Math.random() * 14,
+      color: Math.random() < 0.4 ? '#F25C66' : (Math.random() < 0.65 ? '#F79454' : '#F9D95C'),
+      life: 0, maxLife: 0.42 + Math.random() * 0.22
+    });
+  }
+  function spawnStarConfetti(x, y, count = 28) {
+    const cols = ['#F9D95C', '#7CE8D8', '#F56A79', '#5AD69D', '#FFF8E8'];
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2, spd = 65 + Math.random() * 175;
+      state.particles.push({
+        type: 'star', x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
+        rot: Math.random() * Math.PI * 2, vrot: (Math.random() - 0.5) * 6,
+        size: 7 + Math.random() * 7, color: cols[i % cols.length], life: 0, maxLife: 1.1 + Math.random() * 0.8
+      });
+    }
+  }
+  function spawnDust(x, y) {
+    state.particles.push({
+      type: 'dust', x, y, vx: (Math.random() - 0.5) * 28, vy: (Math.random() - 0.5) * 28,
+      size: 5 + Math.random() * 5, life: 0, maxLife: 0.45
+    });
+  }
+
+  // =========================================================
+  // 10. HUD UPDATE
+  // =========================================================
+  let lastEggIconId = null;
+  function updateHUD() {
+    if (!state) return;
+    const n = Math.max(0, Math.min(100, state.noise));
+    document.getElementById('noise-needle').style.left = `${n}%`;
+    document.getElementById('noise-dim').style.width = `${100 - n}%`;
+
+    const tag = document.getElementById('noise-tag');
+    const ear = document.getElementById('ear-badge');
+    const crest = document.getElementById('dragon-crest');
+    const eyes = document.getElementById('crest-eyes');
+
+    if (state.dragon.mode === 'awake') {
+      tag.textContent = 'AWAKE!'; tag.className = 'noise-state-tag danger';
+      ear.classList.add('alert'); crest.classList.add('awake'); eyes.setAttribute('stroke', '#FFD447');
+    } else if (n >= 62) {
+      tag.textContent = 'Stirring!'; tag.className = 'noise-state-tag caution';
+      ear.classList.remove('alert'); crest.classList.remove('awake'); eyes.setAttribute('stroke', '#FFD447');
+    } else {
+      tag.textContent = 'Quiet'; tag.className = 'noise-state-tag';
+      ear.classList.remove('alert'); crest.classList.remove('awake'); eyes.setAttribute('stroke', '#FFF4D6');
+    }
+
+    document.getElementById('squad-count').textContent = `× ${state.bots.length}`;
+
+    const pipWrap = document.getElementById('weight-pips');
+    const wText = document.getElementById('weight-text');
+    const wLabel = document.getElementById('weight-label');
+    const egg = state.carriedEgg;
+    const squadN = state.bots.length;
+    const showEgg = egg || state.eggs.find(e => !e.hatched) || state.eggs[2];
+    if (showEgg && showEgg.id !== lastEggIconId) {
+      lastEggIconId = showEgg.id;
+      drawHudEmblems(showEgg);
+    }
+
+    if (egg) {
+      wLabel.textContent = egg.name;
+      wText.textContent = `${egg.weight} / ${squadN}`;
+      pipWrap.innerHTML = '';
+      for (let i = 0; i < Math.max(squadN, egg.weight); i++) {
+        const el = document.createElement('span');
+        el.className = 'pip ' + (i < egg.weight ? 'gold' : 'mint');
+        pipWrap.appendChild(el);
+      }
+    } else {
+      wLabel.textContent = state.eggs.some(e => !e.hatched) ? 'Carry Capacity' : 'All Hatched!';
+      wText.textContent = `0 / ${squadN}`;
+      pipWrap.innerHTML = '';
+      for (let i = 0; i < Math.min(squadN, 10); i++) {
+        const el = document.createElement('span'); el.className = 'pip'; pipWrap.appendChild(el);
+      }
+    }
+  }
+
+  // =========================================================
+  // 11. SIMULATION UPDATE LOOP (60 FPS)
+  // =========================================================
+  let lastView = { scale: 1, ox: 0, oy: 0 };
+
+  function update(dt) {
+    state.time += dt;
+    if (bannerTimer > 0) { bannerTimer -= dt; if (bannerTimer <= 0) document.getElementById('banner').classList.remove('show'); }
+    if (goalTimer > 0)   { goalTimer -= dt;   if (goalTimer <= 0)   document.getElementById('goal-line').classList.remove('show'); }
+    if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 28);
+    if (state.invuln > 0) state.invuln = Math.max(0, state.invuln - dt);
+
+    if (state.noiseFlashTimer > 0) {
+      state.noiseFlashTimer -= dt;
+      if (state.noiseFlashTimer <= 0) {
+        document.getElementById('hud-noise').classList.remove('first-flash');
+        document.getElementById('ear-badge').classList.remove('flash');
+        document.getElementById('dragon-crest').classList.remove('twitch');
+      }
+    }
+    if (state.dragon.earTwitchTimer > 0) state.dragon.earTwitchTimer = Math.max(0, state.dragon.earTwitchTimer - dt);
+
+    // Opening camera pan
+    if (state.intro.active) {
+      if (state.intro.skipping) {
+        state.intro.skipT += dt;
+        const u = easeInOutCubic(state.intro.skipT / 0.45);
+        state.cam.x = lerp(state.intro.skipStart.x, 720, u);
+        state.cam.y = lerp(state.intro.skipStart.y, 410, u);
+        state.cam.zoom = lerp(state.intro.skipStart.zoom, 1.0, u);
+        if (state.intro.skipT >= 0.45) {
+          state.intro.active = false; state.cam = { x: 720, y: 410, zoom: 1.0 };
+          setIntroChrome(false); showOneLineGoal(4.6);
+        }
+      } else {
+        state.intro.t += dt;
+        state.cam = evalIntroCamera(state.intro.t);
+        if (state.intro.t >= INTRO_DURATION - 0.55) setIntroChrome(false);
+        if (state.intro.t >= INTRO_DURATION) {
+          state.intro.active = false; state.cam = { x: 720, y: 410, zoom: 1.0 };
+          showOneLineGoal(4.6);
+        }
+      }
+    }
+
+    let ix = 0, iy = 0;
+    if (!state.intro.active) {
+      if (keys['w'] || keys['arrowup']) iy -= 1;
+      if (keys['s'] || keys['arrowdown']) iy += 1;
+      if (keys['a'] || keys['arrowleft']) ix -= 1;
+      if (keys['d'] || keys['arrowright']) ix += 1;
+      if (ix === 0 && iy === 0 && mouse.down) {
+        mouse.worldX = (mouse.x - lastView.ox) / lastView.scale;
+        mouse.worldY = (mouse.y - lastView.oy) / lastView.scale;
+        const dx = mouse.worldX - state.leader.x, dy = mouse.worldY - state.leader.y;
+        if (Math.hypot(dx, dy) > 14) { ix = dx; iy = dy; }
+      }
+    }
+    const ilen = Math.hypot(ix, iy);
+    if (ilen > 0) { ix /= ilen; iy /= ilen; }
+
+    const sneaking = !!keys.shift;
+    const dashing = !!keys.space && !sneaking;
+    let baseSpeed = sneaking ? 74 : (dashing ? 255 : 162);
+    if (state.carriedEgg) {
+      const ratio = state.carriedEgg.weight / Math.max(1, state.bots.length);
+      baseSpeed *= Math.max(0.46, 1.0 - ratio * 0.44);
+    }
+
+    state.leader.vx += (ix * baseSpeed - state.leader.vx) * Math.min(1, dt * 11);
+    state.leader.vy += (iy * baseSpeed - state.leader.vy) * Math.min(1, dt * 11);
+    state.leader.x += state.leader.vx * dt;
+    state.leader.y += state.leader.vy * dt;
+    keepInsideCavern(state.leader, 30);
+
+    const speed = Math.hypot(state.leader.vx, state.leader.vy);
+    const inHomeNest = pointInPoly(state.leader.x, state.leader.y, HOME_OUTER);
+
+    // Egg pickup & delivery
+    if (!state.carriedEgg && !state.hatching) {
+      for (const egg of state.eggs) {
+        if (egg.hatched) continue;
+        if (egg.warnTimer > 0) egg.warnTimer -= dt;
+        if (Math.hypot(state.leader.x - egg.x, state.leader.y - egg.y) < egg.radius + 36) {
+          if (state.bots.length >= egg.weight) {
+            egg.carried = true; state.carriedEgg = egg; playPickup();
+            document.getElementById('goal-line').classList.remove('show'); goalTimer = 0;
+            showBanner(`Carrying ${egg.name} — hold SHIFT to tiptoe home!`, false, 2.5);
+            updateHUD(); break;
+          } else if (egg.warnTimer <= 0) {
+            egg.warnTimer = 1.6; egg.wobble = 1.0;
+            playTone(190, 0.14, 'triangle', 0.08, 150);
+            showBanner(`Too heavy! Need ${egg.weight} robots (hatch smaller eggs first!)`, false, 2.4);
+          }
+        }
+      }
+    } else if (state.carriedEgg) {
+      const egg = state.carriedEgg;
+      egg.x += (state.leader.x - egg.x) * Math.min(1, dt * 13);
+      egg.y += (state.leader.y - egg.y) * Math.min(1, dt * 13);
+      egg.wobble = Math.sin(state.time * (sneaking ? 7 : 13)) * Math.min(1, speed / 90);
+
+      if (Math.hypot(egg.x - HOME_CENTER.x, egg.y - HOME_CENTER.y) < 105) {
+        egg.carried = false; egg.hatched = true; state.carriedEgg = null;
+        state.hatching = { egg, x: HOME_CENTER.x, y: HOME_CENTER.y - 8, t: 0, cracked: false, spawned: false };
+        if (state.dragon.mode === 'awake') state.dragon.mode = 'returning';
+        state.noise = Math.max(0, state.noise - 45);
+        playTone(520, 0.2, 'triangle', 0.09, 720);
+        updateHUD();
+      }
+    }
+
+    // Hatching reveal
+    if (state.hatching) {
+      const h = state.hatching; h.t += dt;
+      if (h.t >= 0.85 && !h.cracked) {
+        h.cracked = true; state.shake = 7; playHatchFanfare();
+        spawnStarConfetti(h.x, h.y, h.egg.id === 'dragon' ? 54 : 30);
+      }
+      if (h.t >= 0.95 && !h.spawned) {
+        h.spawned = true;
+        for (let r = 0; r < h.egg.rewardBots; r++) {
+          const nb = createBot(h.x + (r - (h.egg.rewardBots - 1) * 0.5) * 28, h.y + 8, state.bots.length);
+          nb.popScale = 0.15; state.bots.push(nb);
+        }
+        const allDone = state.eggs.every(e => e.hatched);
+        showBanner(
+          allDone
+            ? `🎉 DRAGON EGG HATCHED! Squad grew to ${state.bots.length} — Heist Complete!`
+            : `✨ New sibling hatched! Squad grew to ${state.bots.length} robots!`,
+          false, allDone ? 7.0 : 3.0
+        );
+        updateHUD();
+      }
+      if (h.t >= 2.55) state.hatching = null;
+    }
+
+    // Duckling squad physics
+    const botCount = state.bots.length;
+    for (let i = 0; i < botCount; i++) {
+      const b = state.bots[i];
+      if (b.popScale < 1) b.popScale = Math.min(1, b.popScale + dt * 3.8);
+      b.blinkTimer -= dt;
+      if (b.blinkTimer <= 0) { b.blinking = 0.12; b.blinkTimer = 2.0 + Math.random() * 3.8; }
+      if (b.blinking > 0) b.blinking -= dt;
+
+      let tx, ty;
+      if (state.hatching) {
+        const ang = Math.PI * 0.18 + (i / Math.max(1, botCount - 1)) * Math.PI * 0.64;
+        tx = state.hatching.x + Math.cos(ang) * 84; ty = state.hatching.y + Math.sin(ang) * 66 + 18;
+      } else if (state.carriedEgg) {
+        const ang = (i / botCount) * Math.PI * 2 + state.time * (sneaking ? 0.35 : 0.7);
+        const orbitR = state.carriedEgg.radius + 29;
+        tx = state.carriedEgg.x + Math.cos(ang) * orbitR; ty = state.carriedEgg.y + Math.sin(ang) * orbitR * 0.88;
+      } else if (i === 0) {
+        tx = state.leader.x; ty = state.leader.y;
+      } else {
+        const prev = state.bots[Math.max(0, i - 1)];
+        const ring = Math.floor((i + 1) / 2), side = (i % 2 === 0 ? 1 : -1);
+        const heading = speed > 10 ? Math.atan2(state.leader.vy, state.leader.vx) : 0;
+        const backX = -Math.cos(heading), backY = -Math.sin(heading);
+        tx = (state.leader.x + backX * (ring * 32) - backY * (side * (20 + ring * 8))) * 0.68 + prev.x * 0.32;
+        ty = (state.leader.y + backY * (ring * 32) + backX * (side * (20 + ring * 8))) * 0.68 + prev.y * 0.32;
+      }
+
+      let sx = 0, sy = 0;
+      for (let j = 0; j < botCount; j++) {
+        if (i === j) continue;
+        const o = state.bots[j], dx = b.x - o.x, dy = b.y - o.y, dist = Math.hypot(dx, dy);
+        if (dist > 0.01 && dist < 36) { const push = (36 - dist) / 36; sx += (dx / dist) * push * 260; sy += (dy / dist) * push * 260; }
+      }
+      const spring = state.carriedEgg ? 11.5 : 7.8;
+      b.vx += ((tx - b.x) * spring + sx - b.vx * 5.2) * dt;
+      b.vy += ((ty - b.y) * spring + sy - b.vy * 5.2) * dt;
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      keepInsideCavern(b, 22);
+
+      const bSpd = Math.hypot(b.vx, b.vy);
+      b.hopZ = (state.hatching && state.hatching.cracked)
+        ? Math.abs(Math.sin(state.time * 11 + b.phase)) * 10
+        : Math.abs(Math.sin(state.time * (sneaking ? 6 : 12) + b.phase)) * Math.min(5.5, bSpd * 0.032);
+
+      let lx = b.vx, ly = b.vy;
+      const distDrag = Math.hypot(state.dragon.x - b.x, state.dragon.y - b.y);
+      if (state.hatching) { lx = state.hatching.x - b.x; ly = state.hatching.y - b.y; }
+      else if (state.intro.active) { lx = 1; ly = 0.08 * Math.sin(state.time * 2 + b.phase); }
+      else if (state.dragon.mode === 'awake' || (!inHomeNest && distDrag < 540)) { lx = state.dragon.x - b.x; ly = state.dragon.y - b.y; }
+      else if (bSpd < 12) { lx = 1; ly = 0; }
+      const ll = Math.hypot(lx, ly) || 1;
+      b.lookX += (lx / ll - b.lookX) * Math.min(1, dt * 14);
+      b.lookY += (ly / ll - b.lookY) * Math.min(1, dt * 14);
+      if (dashing && bSpd > 140 && Math.random() < dt * 4.5) spawnDust(b.x, b.y + 12);
+    }
+
+    // Noise & First-Noise Ear-Twitch Cue!
+    const distToDragon = Math.hypot(state.leader.x - state.dragon.x, state.leader.y - state.dragon.y);
+    if (!state.intro.active && !inHomeNest && speed > 14 && state.dragon.mode !== 'awake') {
+      const prox = Math.max(0.25, Math.min(1.5, (720 - distToDragon) / 480));
+      const squadNoise = 0.72 + state.bots.length * 0.055;
+      const moveFactor = sneaking ? 0.16 : (dashing ? 2.05 : 0.92);
+      const carryBonus = state.carriedEgg ? 1.18 : 1.0;
+      state.noise = Math.min(100, state.noise + (speed / 150) * moveFactor * prox * squadNoise * carryBonus * 26 * dt);
+
+      if (!state.firstNoiseTriggered && state.noise >= 6.0) {
+        state.firstNoiseTriggered = true;
+        state.noiseFlashTimer = 1.65;
+        state.dragon.earTwitchTimer = 1.50;
+        document.getElementById('hud-noise').classList.add('first-flash');
+        document.getElementById('ear-badge').classList.add('flash');
+        document.getElementById('dragon-crest').classList.add('twitch');
+        playEarTwitchCue();
+      }
+
+      state.rippleTimer -= dt;
+      const interval = sneaking ? 0.62 : (dashing ? 0.19 : 0.34);
+      if (state.rippleTimer <= 0) {
+        state.rippleTimer = interval;
+        state.ripples.push({
+          x: state.carriedEgg ? state.carriedEgg.x : state.leader.x,
+          y: state.carriedEgg ? state.carriedEgg.y : state.leader.y,
+          r: 22, maxR: sneaking ? 95 : (dashing ? 260 : 170),
+          alpha: sneaking ? 0.34 : (dashing ? 0.80 : 0.58), danger: state.noise > 68
+        });
+        playStep(sneaking);
+      }
+    } else if (state.dragon.mode !== 'awake') {
+      state.noise = Math.max(0, state.noise - (inHomeNest ? 36 : 16) * dt);
+    }
+
+    // Dragon AI
+    const dr = state.dragon;
+    if (dr.mode === 'sleeping' || dr.mode === 'stirring') {
+      if (state.noise >= 99.5) {
+        dr.mode = 'awake'; dr.awakeTimer = 8.5; state.shake = 12; playRoar();
+        showBanner('🔥 THE DRAGON WOKE UP! ESCAPE TO THE HOME NEST!', true, 3.4);
+      } else if (state.noise >= 62) {
+        dr.mode = 'stirring';
+      } else {
+        dr.mode = 'sleeping';
+        if (dr.earTwitchTimer <= 0) {
+          dr.zzzTimer -= dt;
+          if (dr.zzzTimer <= 0) { dr.zzzTimer = 1.15; spawnZzz(dr.x - 165, dr.y + 18); }
+        }
+      }
+    } else if (dr.mode === 'awake') {
+      dr.awakeTimer -= dt;
+      const targetX = inHomeNest ? 495 : state.leader.x, targetY = inHomeNest ? 430 : state.leader.y;
+      const dx = targetX - dr.x, dy = targetY - dr.y, d = Math.hypot(dx, dy) || 1;
+      const chaseSpeed = inHomeNest ? 120 : 148;
+      if (d > 14) { dr.x += (dx / d) * chaseSpeed * dt; dr.y += (dy / d) * chaseSpeed * dt; }
+      dr.facing = dx < 0 ? -1 : 1; dr.angle = Math.atan2(dy, dx);
+
+      dr.flameTimer -= dt;
+      if (dr.flameTimer <= 0) { dr.flameTimer = 0.055; spawnFlame(dr.x + (dr.facing < 0 ? -82 : 82), dr.y + 4, dr.angle); }
+
+      if (!inHomeNest && state.invuln <= 0 && Math.hypot(state.leader.x - dr.x, state.leader.y - dr.y) < 92) {
+        state.invuln = 2.0; state.shake = 14; playBonk();
+        if (state.carriedEgg) { state.carriedEgg.carried = false; state.carriedEgg = null; }
+        state.leader.x = Math.max(290, state.leader.x - 160); state.leader.y = 430;
+        dr.mode = 'returning'; state.noise = 35;
+        showBanner('Caught! Your squad scattered safely — try sneaking slower with SHIFT!', true, 3.2);
+      }
+      if ((inHomeNest && dr.awakeTimer < 6.0) || dr.awakeTimer <= 0) {
+        dr.mode = 'returning';
+        showBanner('Safe in the Home Nest! The dragon is returning to sleep...', false, 2.6);
+      }
+    } else if (dr.mode === 'returning') {
+      const dx = dr.homeX - dr.x, dy = dr.yHome - dr.y, d = Math.hypot(dx, dy);
+      dr.facing = dx < 0 ? -1 : 1;
+      if (d > 12) { dr.x += (dx / d) * 185 * dt; dr.y += (dy / d) * 185 * dt; }
+      else { dr.x = dr.homeX; dr.y = dr.yHome; dr.mode = 'sleeping'; state.noise = 0; }
+    }
+
+    for (let i = state.ripples.length - 1; i >= 0; i--) {
+      const rp = state.ripples[i];
+      rp.r += (rp.maxR - 22) * dt * 1.15;
+      if (rp.r >= rp.maxR) state.ripples.splice(i, 1);
+    }
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i]; p.life += dt;
+      if (p.life >= p.maxLife) { state.particles.splice(i, 1); continue; }
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.type === 'star') { p.vx *= Math.pow(0.25, dt); p.vy *= Math.pow(0.25, dt); p.rot += p.vrot * dt; }
+    }
+    updateHUD();
+  }
+
+  // =========================================================
+  // 12. RENDER LOOP
+  // =========================================================
+  function drawHomeBeacon(boilFrame) {
+    const carrying = !!state.carriedEgg;
+    const t = state.time;
+    const pulse = 0.5 + 0.5 * Math.sin(t * (carrying ? 5.2 : 2.6));
+
+    // Permanent hand-sketched glowing ring inside Home Nest
+    ctx.save();
+    const ringR = 54 + pulse * (carrying ? 7 : 3.5);
+    const rg = ctx.createRadialGradient(HOME_CENTER.x, HOME_CENTER.y, 16, HOME_CENTER.x, HOME_CENTER.y, ringR + 26);
+    rg.addColorStop(0, carrying ? 'rgba(90, 214, 157, 0.28)' : 'rgba(249, 217, 92, 0.20)');
+    rg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(HOME_CENTER.x, HOME_CENTER.y, ringR + 26, 0, Math.PI * 2); ctx.fill();
+
+    ctx.strokeStyle = carrying ? '#3DB87F' : '#C99838';
+    ctx.lineWidth = carrying ? 3.4 : 2.5;
+    ctx.setLineDash([11, 7]); ctx.lineDashOffset = -t * (carrying ? 28 : 12);
+    ctx.beginPath(); ctx.arc(HOME_CENTER.x, HOME_CENTER.y, ringR, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+
+    // Permanent hand-inked doorway chevron arrow pointing left into Home Nest!
+    ctx.save();
+    const bobX = Math.sin(t * (carrying ? 6.0 : 3.2)) * (carrying ? 9 : 5.5);
+    const ax = HOME_DOOR.x + 16 - bobX, ay = HOME_DOOR.y;
+    const ag = ctx.createRadialGradient(ax, ay, 4, ax, ay, carrying ? 46 : 32);
+    ag.addColorStop(0, carrying ? 'rgba(90, 214, 157, 0.52)' : 'rgba(249, 217, 92, 0.36)');
+    ag.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = ag; ctx.beginPath(); ctx.arc(ax, ay, carrying ? 46 : 32, 0, Math.PI * 2); ctx.fill();
+
+    const arrowCol = carrying ? '#6CE8B0' : '#F9D95C';
+    ctx.translate(ax, ay);
+    paintInkShape(ctx, [[-16, 0], [5, -15], [11, -9], [-2, 0], [11, 9], [5, 15]], arrowCol, { lineW: 3.0, wobble: 1.0, offX: 2, offY: 2, seed: 33 + boilFrame * 7 });
+    if (carrying) {
+      ctx.translate(18, 0); ctx.globalAlpha = 0.72 + pulse * 0.25;
+      paintInkShape(ctx, [[-14, 0], [4, -12], [9, -7], [-2, 0], [9, 7], [4, 12]], arrowCol, { lineW: 2.6, wobble: 0.9, offX: 1.5, offY: 1.5, shadow: false, seed: 39 + boilFrame * 7 });
+    }
+    ctx.restore();
+  }
+
+  function drawStar(cx, cy, r, col, rot) {
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot);
+    const pts = [];
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 - Math.PI / 2, rad = i % 2 === 0 ? r : r * 0.46;
+      pts.push([Math.cos(a) * rad, Math.sin(a) * rad]);
+    }
+    paintInkShape(ctx, pts, col, { lineW: 2.0, wobble: 0.5, shadow: false, seed: 55 });
+    ctx.restore();
+  }
+
+  function render() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const vw = window.innerWidth, vh = window.innerHeight;
+    if (canvas.width !== Math.floor(vw * dpr) || canvas.height !== Math.floor(vh * dpr)) {
+      canvas.width = Math.floor(vw * dpr); canvas.height = Math.floor(vh * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (!paperPattern) paperPattern = ctx.createPattern(paperCanvas, 'repeat');
+
+    // Gentle 3.5 FPS hand-drawn ink boil ONLY on living actors; background stays 100% rock-solid still!
+    const boilFrame = FX.boil ? (Math.floor(state.time * 3.5) % 3) : 0;
+
+    const baseScale = Math.min(vw / WORLD.w, vh / WORLD.h);
+    const scale = baseScale * state.cam.zoom;
+    const shakeX = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
+    const shakeY = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
+    const ox = vw * 0.5 - state.cam.x * scale + shakeX;
+    const oy = vh * 0.5 - state.cam.y * scale + shakeY;
+    lastView = { scale, ox, oy };
+
+    ctx.fillStyle = '#332A3E';
+    ctx.fillRect(0, 0, vw, vh);
+
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.scale(scale, scale);
+
+    // 1. STATIC HAND-INKED WATERCOLOR CAVERN & HOME NEST (Zero background jitter!)
+    if (bgFrames[0]) ctx.drawImage(bgFrames[0], 0, 0);
+
+    // 2. PERMANENT HOME ENTRANCE BEACON
+    drawHomeBeacon(boilFrame);
+
+    // 3. SKETCHY STEALTH SOUND RIPPLES
+    if (FX.ripples) {
+      for (const rp of state.ripples) {
+        const progress = (rp.r - 22) / (rp.maxR - 22);
+        const a = rp.alpha * (1 - progress);
+        ctx.save();
+        ctx.strokeStyle = rp.danger ? `rgba(245, 106, 121, ${a.toFixed(3)})` : `rgba(250, 232, 165, ${a.toFixed(3)})`;
+        ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+        ctx.setLineDash([10, 8]);
+        ctx.beginPath(); ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 4. UNCARRIED HAND-PAINTED METALLIC EGGS
+    for (const egg of state.eggs) {
+      if (egg.hatched || egg.carried) continue;
+      drawHandInkedEgg(ctx, egg, boilFrame, false);
+    }
+
+    // 5. HATCHING REVEAL IN HOME NEST (Cracked hand-inked egg halves!)
+    if (state.hatching) {
+      const h = state.hatching;
+      ctx.save();
+      ctx.translate(h.x, h.y);
+      const auraR = h.cracked ? 112 : 52 + h.t * 44;
+      const hg = ctx.createRadialGradient(0, 0, 8, 0, 0, auraR);
+      hg.addColorStop(0, h.cracked ? 'rgba(124, 232, 216, 0.72)' : 'rgba(249, 217, 92, 0.52)');
+      hg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(0, 0, auraR, 0, Math.PI * 2); ctx.fill();
+
+      const rx = h.egg.rx * 1.15, ry = h.egg.ry * 1.15;
+      if (!h.cracked) {
+        const freq = 14 + h.t * 28;
+        ctx.rotate(Math.sin(h.t * freq) * (0.08 + h.t * 0.24));
+        const sq = 1 + Math.sin(h.t * freq * 2) * 0.08; ctx.scale(sq, 1 / sq);
+        drawHandInkedEgg(ctx, { ...h.egg, x: 0, y: 0, rx, ry, wobble: 0, glow: 'rgba(0,0,0,0)' }, boilFrame, false);
+      } else {
+        const sep = Math.min(1, (h.t - 0.85) * 3.2), ease = 1 - Math.pow(1 - sep, 3);
+        ctx.globalAlpha = Math.max(0, 1 - Math.max(0, h.t - 1.85) * 1.4);
+        for (const side of [-1, 1]) {
+          ctx.save();
+          ctx.translate(side * ease * 44, ease * 6); ctx.rotate(side * ease * 0.65);
+          const halfPts = side < 0
+            ? [[0, -ry], [-rx * 0.85, -ry * 0.6], [-rx, 0], [-rx * 0.8, ry * 0.8], [0, ry], [5, ry * 0.2], [-6, 0], [5, -ry * 0.2]]
+            : [[0, -ry], [rx * 0.85, -ry * 0.6], [rx, 0], [rx * 0.8, ry * 0.8], [0, ry], [5, ry * 0.2], [-6, 0], [5, -ry * 0.2]];
+          paintInkShape(ctx, halfPts, h.egg.fillCol, { lineW: 3.4, wobble: 1.0, shadow: false, seed: h.egg.seed + side });
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+    }
+
+    // 6. GOOFY HAND-INKED CANDY ROBOTS + LIFTED CARRIED EGG
+    const sortedBots = [...state.bots].sort((a, b) => a.y - b.y);
+    const panic = state.dragon.mode === 'awake';
+    const nervous = state.noise > 56 || state.dragon.mode === 'stirring';
+    for (const b of sortedBots) {
+      const bSpd = Math.hypot(b.vx, b.vy), sneak = !!keys.shift;
+      const moveAmt = Math.min(1, bSpd / 160);
+      const bob = Math.sin(state.time * (sneak ? 7 : 13) + b.phase);
+      const sx = (1 + bob * 0.08 * moveAmt + (keys.space ? 0.1 * moveAmt : 0)) * b.popScale;
+      const sy = (1 / Math.max(0.75, sx / b.popScale)) * b.popScale;
+
+      ctx.fillStyle = 'rgba(22, 16, 30, 0.34)';
+      ctx.beginPath(); ctx.ellipse(b.x + 3, b.y + 15, 16 * b.popScale, 8.5 * b.popScale, 0, 0, Math.PI * 2); ctx.fill();
+
+      ctx.save();
+      ctx.translate(b.x, b.y - b.hopZ);
+      ctx.rotate(bob * 0.09 * moveAmt);
+      ctx.scale(sx, sy);
+      drawHandInkedRobot(ctx, b, boilFrame, panic, nervous);
+      ctx.restore();
+    }
+    if (state.carriedEgg) drawHandInkedEgg(ctx, state.carriedEgg, boilFrame, true);
+
+    // 7. ARTICULATED HAND-INKED STORYBOOK DRAGON
+    drawStorybookDragon(ctx, state.dragon, boilFrame);
+
+    // 8. FLOATING EGG WEIGHT TAGS (Hidden during pure wordless intro pan)
+    if (!state.intro.active) {
+      for (const egg of state.eggs) {
+        if (egg.hatched || egg.carried) continue;
+        if (egg.warnTimer > 0 || state.bots.length < egg.weight) {
+          const needMore = state.bots.length < egg.weight;
+          ctx.save();
+          ctx.font = '800 11px "Segoe UI", sans-serif';
+          const txt = needMore ? `NEED ${egg.weight} BOTS` : `WEIGHT ${egg.weight}`;
+          const tw = ctx.measureText(txt).width + 16;
+          const by = egg.y + egg.ry + 10;
+          ctx.fillStyle = needMore ? '#F25C66' : '#F5E8CD';
+          ctx.strokeStyle = INK; ctx.lineWidth = 2.4;
+          ctx.beginPath(); ctx.roundRect(egg.x - tw * 0.5, by, tw, 21, 9); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = needMore ? '#FFF9EB' : INK;
+          ctx.textAlign = 'center'; ctx.fillText(txt, egg.x, by + 14.5);
+          ctx.restore();
+        }
+      }
+    }
+
+    // 9. HAND-DRAWN PARTICLES (Cursive Zzz, Gouache Flames, Paper Stars, Sketchy Dust)
+    for (const p of state.particles) {
+      const t = p.life / p.maxLife;
+      const alpha = t < 0.15 ? t / 0.15 : Math.max(0, 1 - (t - 0.15) / 0.85);
+      ctx.save(); ctx.globalAlpha = alpha;
+      if (p.type === 'zzz') {
+        ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+        ctx.font = `italic 900 ${Math.round(p.size)}px "Comic Sans MS", "Segoe Print", cursive`;
+        ctx.lineWidth = 4.5; ctx.strokeStyle = INK; ctx.strokeText('Z', 0, 0);
+        ctx.fillStyle = '#FAF0DB'; ctx.fillText('Z', 0, 0);
+      } else if (p.type === 'flame') {
+        ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+        const s = p.size * (1 - t * 0.5);
+        paintInkShape(ctx, [[s * 1.3, 0], [-s * 0.5, -s * 0.65], [-s * 1.1, 0], [-s * 0.5, s * 0.65]], p.color, { lineW: 2.2, wobble: 0.7, shadow: false, seed: 44 + boilFrame });
+      } else if (p.type === 'star') {
+        drawStar(p.x, p.y, p.size * (1 - t * 0.35), p.color, p.rot);
+      } else if (p.type === 'dust') {
+        paintInkShape(ctx, ovalPts(p.x, p.y, p.size, p.size * 0.8, 8), '#E5DAC8', { lineW: 1.8, wobble: 0.6, shadow: false, seed: 21 });
+      }
+      ctx.restore();
+    }
+
+    ctx.restore(); // end world transform
+
+    // 10. COLD-PRESS WATERCOLOR PAPER TOOTH OVERLAY
+    if (FX.paper && paperPattern) {
+      ctx.fillStyle = paperPattern;
+      ctx.fillRect(0, 0, vw, vh);
+    }
+  }
+
+  // =========================================================
+  // 13. MAIN LOOP
+  // =========================================================
+  const skipIntroParam = new URLSearchParams(window.location.search).get('nointro') === '1';
+  resetGame(!skipIntroParam);
+  let lastT = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastT) / 1000);
+    lastT = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
