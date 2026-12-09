@@ -1,210 +1,91 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>偷蛋大作战 · 龙穴五夜 | Egg Heist: Five Chambers</title>
-  <link rel="stylesheet" href="style.css" />
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>蛋蛋大盗 · Egg Heist</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&display=swap">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <canvas id="game"></canvas>
+<canvas id="game"></canvas>
 
-  <!-- CINEMATIC OPENING LETTERBOX BARS -->
-  <div id="lb-top" class="letterbox hidden-top"></div>
-  <div id="lb-bot" class="letterbox hidden-bot"></div>
-
-  <!-- TRANSIENT OBJECTIVE RIBBON -->
-  <div id="goal-line"></div>
-
-  <!-- IN-GAME STORYBOOK HUD -->
-  <div id="hud-layer" class="hud-layer">
-    <!-- TOP-LEFT: CHAPTER & NOISE METER -->
-    <div id="hud-noise" class="ink-pill">
-      <div id="ear-badge" class="ear-badge">
-        <svg width="28" height="32" viewBox="0 0 32 36" fill="none">
-          <path d="M16 4C9.5 4 5 8.8 5 15.2C5 19.6 7.4 22.8 9.2 26.2C10.6 28.8 11.4 32 15.2 32C18.8 32 20.6 29.5 21.2 27C22 23.6 26.5 21 26.5 14.6C26.5 8.2 22 4 16 4Z" fill="#FFF8E8" stroke="#211821" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M11 14C11 10.6 13.4 8.5 16.5 8.5C19.6 8.5 21.8 10.8 21.8 14C21.8 16.5 19.8 18 18.2 19.2C16.8 20.2 16 21.4 16 23.2" stroke="#211821" stroke-width="2.4" stroke-linecap="round"/>
-          <circle cx="15.5" cy="15.8" r="2.4" fill="#C97E62"/>
-        </svg>
-      </div>
-      <div class="noise-body">
-        <div class="noise-top">
-          <span id="chapter-chip" class="chapter-chip">第1夜/5 · 浅眠洞口</span>
-          <div class="tag-row">
-            <span id="breath-tag" class="breath-tag"></span>
-            <span id="noise-tag" class="noise-state-tag">安静</span>
-          </div>
-        </div>
-        <div class="noise-track">
-          <div id="noise-dim"></div>
-          <div id="noise-needle"></div>
-          <svg id="dragon-crest" viewBox="0 0 40 40" fill="none">
-            <path d="M10 14L6 5L14 10L20 7L26 10L34 5L30 14L35 18L29 22L25 32L20 35L15 32L11 22L5 18L10 14Z" fill="#955F89" stroke="#211821" stroke-width="2.4" stroke-linejoin="round"/>
-            <path id="crest-eyes" d="M13 20L17 22M27 20L23 22" stroke="#FFF4D6" stroke-width="2.6" stroke-linecap="round"/>
-          </svg>
-        </div>
-      </div>
+<div id="hud" class="hidden">
+  <!-- 左上：龙的警觉 -->
+  <div id="hud-alert" class="pill">
+    <div class="ear">
+      <svg viewBox="0 0 40 40" width="30" height="30" aria-hidden="true">
+        <path d="M22 4c-8 0-13 6-13 13 0 4 2 6 3 8 1 2 1 4 0 6-1 3 1 6 5 6 3 0 5-2 5-5 0-2 1-3 3-5 3-3 5-6 5-10 0-8-4-13-8-13z" fill="#f3e3c3" stroke="#211821" stroke-width="2.4"/>
+        <path d="M17 15c0-3 2-5 5-5s5 2 5 5c0 3-3 4-4 6" fill="none" stroke="#211821" stroke-width="2.2" stroke-linecap="round"/>
+      </svg>
     </div>
-
-    <!-- TOP-RIGHT UTILITY BUTTONS -->
-    <div id="hud-top-right">
-      <button id="btn-roster" class="mini-btn">📖 队伍与秘宝</button>
-      <button id="btn-chapters" class="mini-btn">🗺️ 选夜</button>
-      <button id="btn-sound" class="mini-btn active">🔊 音效</button>
-      <button id="btn-retry" class="mini-btn">↺ 重试本夜</button>
-    </div>
-
-    <!-- ROSTER & RELICS POPOVER -->
-    <div id="roster-panel" class="popover-panel">
-      <h4>小队分工 <span id="roster-summary">4 只 · 搬运力 5</span></h4>
-      <div id="roster-roles" class="role-grid"></div>
-      <h4>秘宝与营地强化</h4>
-      <div id="roster-relics" class="relic-list"></div>
-    </div>
-
-    <!-- CHAPTER SELECT POPOVER -->
-    <div id="chapter-panel" class="popover-panel">
-      <h4>龙穴五夜 · 章节列表 <span id="chapter-progress">1/5</span></h4>
-      <div id="chapter-list" style="display:flex;flex-direction:column;gap:7px;"></div>
-    </div>
-
-    <!-- DYNAMIC GAMEPLAY BANNER -->
-    <div id="banner"></div>
-
-    <!-- BOTTOM-LEFT: SQUAD STATUS -->
-    <div id="hud-squad" class="ink-pill">
-      <div class="emblem-ring"><canvas id="squad-icon" width="48" height="48"></canvas></div>
-      <div class="squad-text">
-        <span class="hud-label">糖果机器人小队</span>
-        <div class="squad-row">
-          <span id="squad-count" class="big-val">×4</span>
-          <span id="lift-badge" class="lift-badge">搬运力 5</span>
-          <span id="shield-badge" class="shield-badge">🛡️ ×0</span>
-          <span id="dizzy-badge" class="dizzy-badge">💫 0待救</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- BOTTOM-CENTER: CONTROLS + LULLABY + STAMINA -->
-    <div id="controls-bar">
-      <span><kbd>WASD</kbd>/<kbd>鼠标</kbd> 移动</span>
-      <span><kbd>Shift</kbd> 潜行</span>
-      <span class="stamina-wrap"><kbd>Space</kbd> 冲刺 <span class="stamina-bar"><span id="stamina-fill"></span></span></span>
-      <span><kbd>E</kbd> 放蛋</span>
-      <button id="btn-lullaby" class="lullaby-btn" title="按 Q 摇响摇篮铃，瞬间降噪安抚巨龙">🔔 <kbd>Q</kbd> <span id="lullaby-txt">摇篮铃</span></button>
-    </div>
-
-    <!-- BOTTOM-RIGHT: EGG / BOSS TARGET -->
-    <div id="hud-weight" class="ink-pill">
-      <div class="emblem-ring"><canvas id="egg-icon" width="48" height="48"></canvas></div>
-      <div class="weight-body">
-        <span id="weight-label" class="hud-label">关底目标 · 紫晶龙蛋</span>
-        <div class="pip-row">
-          <div id="weight-pips"></div>
-          <span id="weight-text">5 / 8</span>
-        </div>
-      </div>
+    <div class="alert-body">
+      <div class="row"><span class="lbl">龙的警觉</span><span id="alert-tag" class="tag ok">熟睡</span></div>
+      <div class="meter"><div id="alert-fill"></div><div class="crest"></div></div>
+      <div class="row small"><span id="noise-lbl">脚步声：静悄悄</span><span id="noise-bars" class="bars"></span></div>
     </div>
   </div>
 
-  <!-- TITLE OVERLAY -->
-  <div id="title-overlay" class="modal-backdrop open">
-    <div class="story-card">
-      <span class="story-kicker">手绘水粉绘本潜行 · 完整五夜冒险（约10分钟）</span>
-      <h1 class="story-title">偷蛋大作战 · 龙穴五夜</h1>
-      <p class="story-sub">
-        带领四只软糖小机器人，悄悄潜入五座风格各异的巨龙洞窟！偷蛋孵化各具特长的新伙伴，躲开巡逻幼龙、碎晶地、地热喷口与双龙鼾声，最终在古龙王的怒火追击中抢走【皇冠始祖龙蛋】！
-      </p>
-      <div class="role-strip">
-        <div class="role-mini">
-          <span class="rm-ico" style="color:#F56A79">●</span>
-          <b>圆形·轻步侠</b>
-          <small>脚步更轻更快<br/>搬运力 +1</small>
-        </div>
-        <div class="role-mini">
-          <span class="rm-ico" style="color:#5AD69D">■</span>
-          <b>方形·大力士</b>
-          <small>双倍臂力担当<br/>搬运力 +2</small>
-        </div>
-        <div class="role-mini">
-          <span class="rm-ico" style="color:#6BA8F5">💧</span>
-          <b>水滴·摇篮手</b>
-          <small>强化 Q 摇篮铃<br/>瞬间安抚降噪</small>
-        </div>
-        <div class="role-mini">
-          <span class="rm-ico" style="color:#38A878">⬡</span>
-          <b>六边·盾壳仔</b>
-          <small>自带火焰护盾<br/>替小队挡龙炎</small>
-        </div>
-      </div>
-      <div class="action-row">
-        <button id="btn-start-new" class="cta-btn">开始第 1 夜冒险 →</button>
-        <button id="btn-continue" class="cta-btn gold" style="display:none">继续上次进度</button>
-        <button id="btn-title-chapters" class="cta-btn secondary" style="display:none">选夜直达</button>
-      </div>
+  <!-- 中上：时间 / 分数 -->
+  <div id="hud-top" class="pill">
+    <div id="lvl-name">第1关</div>
+    <div class="row mid"><span class="candle">🕯️</span><span id="timer">3:00</span><span id="score">0 分</span></div>
+    <div class="time-bar"><div id="time-fill"></div></div>
+    <div id="stars-goal"></div>
+  </div>
+
+  <!-- 右上：金币 / 按钮 / 小地图 -->
+  <div id="hud-right">
+    <div class="right-row">
+      <div class="pill coins-pill"><span class="coin-ico"></span><span id="coins">0</span></div>
+      <button id="btn-pause" class="icon-btn" title="暂停 (P)">❚❚</button>
+      <button id="btn-mute" class="icon-btn" title="静音 (M)">♪</button>
+    </div>
+    <canvas id="minimap"></canvas>
+  </div>
+
+  <!-- 左下：军团 -->
+  <div id="hud-squad" class="pill">
+    <img src="assets/bot_round_coral.png" alt="">
+    <div>
+      <div class="lbl">军团 <b id="squad-n">×2</b><span class="pw-lbl">力气 <b id="squad-power">2</b></span></div>
+      <div class="roles-row"><span id="squad-roles"></span><span id="squad-dizzy"></span></div>
     </div>
   </div>
 
-  <!-- CHAPTER CLEAR MODAL -->
-  <div id="clear-modal" class="modal-backdrop">
-    <div class="story-card">
-      <span id="clear-kicker" class="story-kicker">第 1 夜达成！</span>
-      <h2 id="clear-title" class="story-title">成功偷出紫晶龙蛋！</h2>
-      <p id="clear-sub" class="story-sub"></p>
-      <div id="clear-stats" class="stat-grid"></div>
-      <div class="action-row">
-        <button id="btn-next-chapter" class="cta-btn">潜入下一座龙穴 →</button>
-      </div>
+  <!-- 右下：蛋 -->
+  <div id="hud-carry" class="pill">
+    <img id="carry-img" src="assets/egg_small.png" alt="">
+    <div>
+      <div class="lbl" id="carry-lbl">最近的蛋</div>
+      <div class="wbar-row"><div class="wbar"><div id="carry-fill"></div></div><span id="carry-num"></span></div>
+      <div id="carry-txt" class="small"></div>
     </div>
   </div>
 
-  <!-- CAMP TACTICAL CHOICE MODAL -->
-  <div id="camp-modal" class="modal-backdrop">
-    <div class="story-card wide">
-      <span class="story-kicker">营地篝火整备 · 二选一</span>
-      <h2 id="camp-title" class="story-title">篝火休整</h2>
-      <p id="camp-sub" class="story-sub"></p>
-      <div id="camp-options" class="camp-grid"></div>
-    </div>
+  <!-- 下中：技能 -->
+  <div id="hud-skills">
+    <div id="sk-sneak" class="skill"><kbd>Shift</kbd>/<kbd>C</kbd> 踮脚</div>
+    <div id="sk-dash" class="skill"><kbd>空格</kbd> 冲刺</div>
+    <div id="sk-lullaby" class="skill gone">Q 摇篮曲</div>
+    <div id="sk-shield" class="skill shield gone">🛡 护盾</div>
+    <div id="sk-hidden" class="skill hide gone">🍄 隐蔽中</div>
   </div>
+</div>
 
-  <!-- CHAMBER DEFEAT MODAL -->
-  <div id="fail-modal" class="modal-backdrop">
-    <div class="story-card">
-      <span class="story-kicker" style="background:#F25C66;color:#FFF9EB">全员晕倒！</span>
-      <h2 class="story-title">小队被巨龙震散了……</h2>
-      <p id="fail-sub" class="story-sub">别担心，大家只是转晕了头！休息片刻，保留进入本夜时的全部伙伴与秘宝，重新规划潜行路线吧！</p>
-      <div class="action-row">
-        <button id="btn-fail-retry" class="cta-btn gold">↺ 立刻重来本夜</button>
-      </div>
-    </div>
-  </div>
+<div id="banner"></div>
+<div id="screen" class="screen"></div>
 
-  <!-- GRAND FINALE VICTORY MODAL -->
-  <div id="victory-modal" class="modal-backdrop">
-    <div class="story-card wide">
-      <span class="story-kicker">绘本大结局 · 五夜全破！</span>
-      <h2 class="story-title">皇冠小紫龙破壳而出！</h2>
-      <canvas id="portrait-canvas" width="720" height="220"></canvas>
-      <div class="rank-banner">
-        <div>
-          <strong style="font-size:15px">本次冒险评定</strong>
-          <div id="victory-flavor" style="font-size:12.5px;color:#5D4732;margin-top:2px"></div>
-        </div>
-        <div id="victory-rank" class="rank-badge">S · 幽灵盗蛋王</div>
-      </div>
-      <div id="victory-stats" class="stat-grid"></div>
-      <div class="action-row">
-        <button id="btn-victory-new" class="cta-btn">再来一局新冒险</button>
-        <button id="btn-victory-chapters" class="cta-btn secondary">🗺️ 自由重温任意一夜</button>
-      </div>
-    </div>
-  </div>
+<div id="loading">
+  <div class="load-title">蛋蛋大盗</div>
+  <div class="load-bar"><div id="load-fill"></div></div>
+</div>
 
-  <!-- Classic script tags so double-clicking index.html via file:// works seamlessly! -->
-  <script src="audio.js"></script>
-  <script src="ink.js"></script>
-  <script src="levels.js"></script>
-  <script src="game.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/levels.js"></script>
+<script src="js/game.js"></script>
+<script src="js/render.js"></script>
+<script src="js/ui.js"></script>
 </body>
 </html>
