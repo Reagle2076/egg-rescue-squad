@@ -381,12 +381,12 @@ const Render = (() => {
     ctx.fillStyle = '#120e15'; ctx.fillRect(0, 0, W, H);
     const S = G.S;
     if (!S || !bg) return;
-    const L = S.L, Ld = S.leader, t = S.t;
-    // 镜头
+    const L = S.L, g = S.group, t = S.t;
+    // 镜头跟着机器人群的中心
     const vw = W / scale, vh = H / scale;
     const lookAhead = 0.35;
-    S.cam.x = lerp(S.cam.x, Ld.x + Ld.vx * lookAhead, Math.min(1, dt * 4));
-    S.cam.y = lerp(S.cam.y, Ld.y + Ld.vy * lookAhead, Math.min(1, dt * 4));
+    S.cam.x = lerp(S.cam.x, g.x + g.vx * lookAhead, Math.min(1, dt * 4));
+    S.cam.y = lerp(S.cam.y, g.y + g.vy * lookAhead, Math.min(1, dt * 4));
     viewX = L.w <= vw ? (L.w - vw) / 2 : clamp(S.cam.x - vw / 2, 0, L.w - vw);
     viewY = L.h <= vh ? (L.h - vh) / 2 : clamp(S.cam.y - vh / 2, 0, L.h - vh);
     const sx = S.shake ? (Math.random() - 0.5) * S.shake : 0, sy = S.shake ? (Math.random() - 0.5) * S.shake : 0;
@@ -400,22 +400,22 @@ const Render = (() => {
     drawCoins(S, t);
     drawRipples(S);
     drawTelegraphs(S, t);
+    drawControl(S, t);
 
     // 按 y 排序画实体
     const ents = [];
     for (const e of S.eggs) if (e.state !== 'done') ents.push({ y: e.y, f: () => drawEgg(e, S, t) });
-    for (const b of S.bots) ents.push({ y: b.y, f: () => drawBot(b, false, t) });
-    ents.push({ y: Ld.y + 0.1, f: () => drawBot(Ld, true, t) });
+    for (const b of S.bots) ents.push({ y: b.y, f: () => drawBot(b, t) });
     for (const d of S.dragons) ents.push({ y: d.y + (d.mode === 'sleep' ? 0 : 40 * d.scale), f: () => drawDragon(d, t) });
-    if (S.baby) ents.push({ y: S.baby.y, f: () => drawBaby(S.baby, t) });
     ents.sort((a, b) => a.y - b.y);
     for (const e of ents) e.f();
 
     drawCanopies(S, t);
     for (const b of S.bats) drawBat(b, t);
+    drawBellFx(S, t);
     drawParticles(S);
     drawDragonUI(S, t);
-    drawLeaderUI(S, t);
+    drawGroupUI(S, t);
     drawTexts(S);
 
     // 屏幕空间
@@ -427,12 +427,7 @@ const Render = (() => {
       ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
     }
     ctx.drawImage(vignette, 0, 0, W, H);
-    if (S.lullabyFx > 0) {
-      const k = 1 - S.lullabyFx / 2.2;
-      ctx.strokeStyle = `rgba(159,211,255,${0.5 * (1 - k)})`; ctx.lineWidth = 6;
-      const p = worldToScreen(Ld.x, Ld.y);
-      ctx.beginPath(); ctx.arc(p.x, p.y, k * Math.max(W, H), 0, TAU); ctx.stroke();
-    }
+    drawCursorHint(S, t);
     drawNestArrow(S, t);
     drawMinimap(S, t);
   }
@@ -464,23 +459,78 @@ const Render = (() => {
 
   function drawNestFx(S, t) {
     const N = S.L.nest;
-    if (S.carry) {
+    if (S.carried.length) {
       ctx.save();
       ctx.setLineDash([14, 10]); ctx.lineDashOffset = -t * 40;
       ctx.strokeStyle = `rgba(110,231,183,${0.55 + Math.sin(t * 5) * 0.25})`; ctx.lineWidth = 5;
       ctx.beginPath(); ctx.ellipse(N.x, N.y, N.r + 30, (N.r + 30) * 0.88, 0, 0, TAU); ctx.stroke();
       ctx.restore();
     }
-    if (S.inNest && S.score >= S.L.targets[0] && !S.over) {
-      label(N.x, N.y + N.r + 34, '按 Enter 收工', '#6ee7b7', 15);
+  }
+
+  // 鼠标操控提示：机器人群周围的两圈（圈内踮脚 / 圈外冲刺）、目的地小旗
+  function drawControl(S, t) {
+    const g = S.group;
+    if (S.over || G.phase !== 'play') return;
+    const showRings = Input.mouse.inside || Input.mouse.down;
+    if (showRings) {
+      ctx.save();
+      ctx.setLineDash([6, 10]); ctx.lineDashOffset = -t * 10;
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(159,211,255,0.32)';
+      ctx.beginPath(); ctx.ellipse(g.x, g.y, SNEAK_R, SNEAK_R * 0.85, 0, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,140,90,0.28)';
+      ctx.beginPath(); ctx.ellipse(g.x, g.y, DASH_R, DASH_R * 0.85, 0, 0, TAU); ctx.stroke();
+      ctx.restore();
     }
+    if (g.target) {
+      const col = g.tier === 'sneak' ? '#9fd3ff' : g.tier === 'dash' ? '#ff9a5c' : '#f6ead0';
+      const x = g.target.x, y = g.target.y, bob = Math.sin(t * 6) * 2;
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.beginPath(); ctx.ellipse(x, y + 2, 10, 4, 0, 0, TAU); ctx.fill();
+      ctx.strokeStyle = '#3a2a20'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 30 + bob); ctx.stroke();
+      ctx.fillStyle = col; ctx.strokeStyle = '#211821'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(x, y - 30 + bob); ctx.lineTo(x + 18, y - 24 + bob); ctx.lineTo(x, y - 18 + bob); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+  }
+  // 鼠标旁边的小字：点这里会是踮脚 / 走 / 冲刺
+  function drawCursorHint(S, t) {
+    if (S.over || G.phase !== 'play' || !Input.mouse.inside) return;
+    const g = S.group;
+    let tier;
+    if (Input.mouse.down && g.target) tier = g.tier;
+    else {
+      const w = screenToWorld(Input.mouse.x, Input.mouse.y);
+      const d = hyp(w.x - g.x, w.y - g.y);
+      tier = d < SNEAK_R ? 'sneak' : d > DASH_R ? 'dash' : 'walk';
+    }
+    const txt = tier === 'sneak' ? '踮脚' : tier === 'dash' ? (g.stamina < 0.3 ? '冲刺（没体力）' : '冲刺') : '走';
+    const col = tier === 'sneak' ? '#9fd3ff' : tier === 'dash' ? '#ff9a5c' : '#f6ead0';
+    ctx.font = 'bold 13px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(18,12,20,0.85)';
+    ctx.strokeText(txt, Input.mouse.x + 16, Input.mouse.y + 18);
+    ctx.fillStyle = col; ctx.fillText(txt, Input.mouse.x + 16, Input.mouse.y + 18);
+  }
+  function drawBellFx(S, t) {
+    if (S.bellFx <= 0) return;
+    const k = 1 - S.bellFx / 1.6;
+    ctx.save();
+    for (let i = 0; i < 3; i++) {
+      const kk = clamp(k * 1.3 - i * 0.18, 0, 1);
+      if (kk <= 0) continue;
+      ctx.strokeStyle = `rgba(255,226,140,${0.55 * (1 - kk)})`; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.ellipse(S.bellX, S.bellY, 40 + kk * 520, (40 + kk * 520) * 0.85, 0, 0, TAU); ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function drawHearing(S, t) {
-    const Ld = S.leader;
+    const g = S.group;
     for (const d of S.dragons) {
       if (d.mode !== 'sleep') continue;
-      const dl = hyp(d.x - Ld.x, d.y - Ld.y);
+      const dl = hyp(d.x - g.x, d.y - g.y);
       const vis = clamp(1 - (dl - d.hearR) / 260, 0, 1);
       if (vis <= 0) continue;
       const c = alertColor(d.alert);
@@ -551,58 +601,143 @@ const Render = (() => {
 
   const easeBack = x => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
 
-  function drawBot(b, leader, t) {
-    const img = IMG[`bot_${b.shape}_${b.color}`];
-    const Hh = 38, Ww = img && img.width ? Hh * img.width / img.height : 33;
+  // 画一个机器人（也给工坊、结局界面用：opts.ctx 换画布，opts.still 不动）
+  function drawBot(b, t, opts) {
+    const c = (opts && opts.ctx) || ctx;
+    const d = b.data;
+    const img = IMG[`bot_${d.shape}_${d.color}`];
+    const Hh = (opts && opts.size) || 38, Ww = img && img.width ? Hh * img.width / img.height : Hh * 0.87;
     const z = b.hopZ || 0;
-    const S = G.S;
-    if (leader && b.invuln > 0 && (t * 10 | 0) % 2) ctx.globalAlpha = 0.45;
-    ctx.fillStyle = 'rgba(0,0,0,0.33)';
-    ctx.beginPath(); ctx.ellipse(b.x, b.y + 3, Ww * 0.42 * (1 - z / 200), 5.5, 0, 0, TAU); ctx.fill();
-    if (leader) {
-      ctx.strokeStyle = S.hidden ? 'rgba(159,140,255,0.8)' : 'rgba(255,216,74,0.75)'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.ellipse(b.x, b.y + 3, 20, 8, 0, 0, TAU); ctx.stroke();
+    const k = Hh / 38;
+    // 影子 + 消音垫
+    c.fillStyle = 'rgba(0,0,0,0.33)';
+    c.beginPath(); c.ellipse(b.x, b.y + 3 * k, Ww * 0.42 * (1 - z / 200), 5.5 * k, 0, 0, TAU); c.fill();
+    const nPad = d.parts.filter(p => p === 'pad').length;
+    if (nPad) {
+      c.fillStyle = '#5c7d4f'; c.strokeStyle = '#2f4429'; c.lineWidth = 1.5 * k;
+      c.beginPath(); c.ellipse(b.x, b.y + 2 * k - z, Ww * 0.5, 4.5 * k + nPad, 0, 0, TAU); c.fill(); c.stroke();
+      c.setLineDash([2 * k, 2 * k]); c.strokeStyle = 'rgba(240,226,190,0.6)';
+      c.beginPath(); c.ellipse(b.x, b.y + 2 * k - z, Ww * 0.38, 2.6 * k + nPad * 0.6, 0, 0, TAU); c.stroke(); c.setLineDash([]);
     }
-    ctx.save();
-    ctx.translate(b.x, b.y - z);
+    c.save();
+    c.translate(b.x, b.y - z);
     const s = b.pop < 1 ? Math.max(0.05, easeBack(b.pop)) : 1;
-    ctx.scale(s, s);
-    if (b.state === 'dizzy') ctx.rotate(Math.sin(t * 4 + b.idx) * 0.35 + 0.5);
-    else ctx.rotate(clamp(b.vx * 0.0009, -0.2, 0.2));
-    if (img && img.complete && img.width) ctx.drawImage(img, -Ww / 2, -Hh + 4, Ww, Hh);
-    else { ctx.fillStyle = '#f25c66'; ctx.beginPath(); ctx.arc(0, -Hh / 2, 15, 0, TAU); ctx.fill(); }
-    // 眼睛
-    const ey = (b.shape === 'droplet' ? -Hh * 0.4 : -Hh * 0.52) + 4, ex = Ww * 0.17;
-    for (const sgn of [-1, 1]) {
-      const x = sgn * ex;
-      ctx.fillStyle = '#fffaf0'; ctx.strokeStyle = '#1d1520'; ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.ellipse(x, ey, 4.6, 5.4, 0, 0, TAU); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#1d1520';
-      if (b.state === 'dizzy') {
-        ctx.strokeStyle = '#1d1520'; ctx.lineWidth = 1.4;
-        ctx.beginPath(); ctx.arc(x, ey, 2.6, t * 8, t * 8 + 4.5); ctx.stroke();
-      } else if (b.blink > 0) {
-        ctx.fillRect(x - 3.5, ey - 0.8, 7, 1.6);
-      } else {
-        ctx.beginPath(); ctx.arc(x + b.lookX * 1.8, ey + b.lookY * 1.8, 2.3, 0, TAU); ctx.fill();
-        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x + b.lookX * 1.8 - 0.8, ey + b.lookY * 1.8 - 0.9, 0.8, 0, TAU); ctx.fill();
+    c.scale(s, s);
+    if (b.state === 'dizzy') c.rotate(Math.sin(t * 4 + d.id) * 0.35 + 0.5);
+    else c.rotate(clamp((b.vx || 0) * 0.0009, -0.2, 0.2));
+    // 稀有度光晕
+    if (d.rarity !== 'normal') {
+      const leg = d.rarity === 'legendary';
+      const gr = c.createRadialGradient(0, -Hh * 0.45, 2, 0, -Hh * 0.45, Hh * (leg ? 0.95 : 0.75));
+      gr.addColorStop(0, leg ? `rgba(255,214,90,${0.55 + Math.sin(t * 3 + d.id) * 0.15})` : 'rgba(200,225,255,0.45)');
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = gr; c.beginPath(); c.arc(0, -Hh * 0.45, Hh * (leg ? 0.95 : 0.75), 0, TAU); c.fill();
+    }
+    // 护盾（背上的小六边形）
+    const nShield = d.parts.filter(p => p === 'shield').length;
+    if (nShield) {
+      c.save(); c.translate(-Ww * 0.5, -Hh * 0.45);
+      hexPathOn(c, 0, 0, 8 * k);
+      c.fillStyle = '#7cc4ff'; c.fill(); c.strokeStyle = '#1d2a3a'; c.lineWidth = 1.6 * k; c.stroke();
+      hexPathOn(c, 0, 0, 4 * k); c.strokeStyle = 'rgba(255,255,255,0.7)'; c.lineWidth = 1.2 * k; c.stroke();
+      c.restore();
+    }
+    // 身体
+    if (img && img.complete && img.width) c.drawImage(img, -Ww / 2, -Hh + 4 * k, Ww, Hh);
+    else { c.fillStyle = '#f25c66'; c.beginPath(); c.arc(0, -Hh / 2, 15 * k, 0, TAU); c.fill(); }
+    if (d.rarity === 'rare') {
+      c.strokeStyle = 'rgba(225,238,255,0.9)'; c.lineWidth = 2 * k;
+      c.beginPath(); c.ellipse(0, -Hh * 0.45, Ww * 0.52, Hh * 0.5, 0, 0, TAU); c.stroke();
+    }
+    // 助力臂（两侧的机械小手）
+    const nArm = d.parts.filter(p => p === 'arm').length;
+    if (nArm) {
+      const swing = Math.sin((b.phase || 0) * 2) * 0.25;
+      for (const sg of [-1, 1]) {
+        c.save(); c.translate(sg * Ww * 0.46, -Hh * 0.38); c.rotate(sg * (0.5 + swing));
+        c.strokeStyle = '#4a4248'; c.lineWidth = (3 + nArm) * k; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(0, 0); c.lineTo(sg * 9 * k, 7 * k); c.stroke();
+        c.fillStyle = '#b8b0a8'; c.strokeStyle = '#2a2328'; c.lineWidth = 1.2 * k;
+        c.beginPath(); c.arc(sg * 10 * k, 8 * k, (3 + nArm * 0.6) * k, 0, TAU); c.fill(); c.stroke();
+        c.restore();
       }
     }
-    if (leader) {
-      ctx.strokeStyle = '#2a1f2a'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(0, -Hh + 6); ctx.quadraticCurveTo(3, -Hh - 2, 0, -Hh - 9); ctx.stroke();
-      ctx.shadowColor = '#ffd84a'; ctx.shadowBlur = 10 + Math.sin(t * 5) * 4;
-      ctx.fillStyle = '#ffd84a'; ctx.beginPath(); ctx.arc(0, -Hh - 11, 4.5, 0, TAU); ctx.fill();
-      ctx.shadowBlur = 0;
+    // 安眠铃（挂在身侧）
+    const nBell = d.parts.filter(p => p === 'bell').length;
+    if (nBell) {
+      const sw = Math.sin(t * 5 + d.id) * 0.35;
+      c.save(); c.translate(Ww * 0.42, -Hh * 0.7); c.rotate(sw);
+      c.strokeStyle = '#6b5a4a'; c.lineWidth = 1.2 * k; c.beginPath(); c.moveTo(0, -4 * k); c.lineTo(0, 1 * k); c.stroke();
+      c.fillStyle = '#f2c14e'; c.strokeStyle = '#7a5418'; c.lineWidth = 1.3 * k;
+      c.beginPath(); c.moveTo(-5 * k, 8 * k); c.quadraticCurveTo(-5 * k, 0, 0, 0); c.quadraticCurveTo(5 * k, 0, 5 * k, 8 * k); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#7a5418'; c.beginPath(); c.arc(0, 9 * k, 1.6 * k, 0, TAU); c.fill();
+      c.restore();
     }
-    ctx.restore();
-    ctx.globalAlpha = 1;
+    // 眼睛 + 眉毛（性格）
+    const pers = d.personality;
+    const ey = (d.shape === 'droplet' ? -Hh * 0.4 : -Hh * 0.52) + 4 * k, ex = Ww * 0.17;
+    const big = pers === 'curious' ? 1.22 : 1;
+    for (const sgn of [-1, 1]) {
+      const x = sgn * ex;
+      c.fillStyle = '#fffaf0'; c.strokeStyle = '#1d1520'; c.lineWidth = 1.2 * k;
+      c.beginPath(); c.ellipse(x, ey, 4.6 * k * big, 5.4 * k * big, 0, 0, TAU); c.fill(); c.stroke();
+      c.fillStyle = '#1d1520';
+      if (b.state === 'dizzy') {
+        c.strokeStyle = '#1d1520'; c.lineWidth = 1.4 * k;
+        c.beginPath(); c.arc(x, ey, 2.6 * k, t * 8, t * 8 + 4.5); c.stroke();
+      } else if (b.blink > 0) {
+        c.fillRect(x - 3.5 * k, ey - 0.8 * k, 7 * k, 1.6 * k);
+      } else {
+        const lx = (b.lookX || 0) * 1.8 * k, ly = (b.lookY || 0) * 1.8 * k;
+        c.beginPath(); c.arc(x + lx, ey + ly, 2.3 * k * big, 0, TAU); c.fill();
+        c.fillStyle = '#fff'; c.beginPath(); c.arc(x + lx - 0.8 * k, ey + ly - 0.9 * k, 0.8 * k * big, 0, TAU); c.fill();
+        if (pers === 'sleepy') { // 半睁眼：上眼皮
+          c.fillStyle = 'rgba(70,60,70,0.92)';
+          c.beginPath(); c.ellipse(x, ey - 1.4 * k, 4.9 * k, 3.4 * k, 0, Math.PI, TAU); c.fill();
+          c.strokeStyle = '#1d1520'; c.lineWidth = 1.2 * k;
+          c.beginPath(); c.moveTo(x - 4.6 * k, ey - 0.6 * k); c.lineTo(x + 4.6 * k, ey - 0.6 * k); c.stroke();
+        }
+      }
+      // 眉毛
+      if (pers === 'timid' || pers === 'eager') {
+        c.strokeStyle = '#1d1520'; c.lineWidth = 1.8 * k; c.lineCap = 'round';
+        const by = ey - 8 * k;
+        const inner = pers === 'timid' ? -2.2 * k : 2.2 * k; // 胆小：八字眉；急性子：怒眉
+        c.beginPath(); c.moveTo(x - sgn * 4 * k, by + inner); c.lineTo(x + sgn * 3.5 * k, by - inner); c.stroke();
+      }
+    }
+    // 传奇的小皇冠 / 稀有的小星星
+    if (d.rarity === 'legendary') {
+      const cy = -Hh - 1 * k;
+      c.fillStyle = '#ffd166'; c.strokeStyle = '#7a5418'; c.lineWidth = 1.3 * k;
+      c.beginPath();
+      c.moveTo(-8 * k, cy); c.lineTo(-8 * k, cy - 7 * k); c.lineTo(-4 * k, cy - 3.5 * k); c.lineTo(0, cy - 9 * k);
+      c.lineTo(4 * k, cy - 3.5 * k); c.lineTo(8 * k, cy - 7 * k); c.lineTo(8 * k, cy); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#f25c66'; c.beginPath(); c.arc(0, cy - 2.5 * k, 1.6 * k, 0, TAU); c.fill();
+    } else if (d.rarity === 'rare') {
+      starOn(c, Ww * 0.42, -Hh + 4 * k, 4.5 * k, '#e6f1ff', t * 1.5);
+    }
+    c.restore();
     if (b.state === 'dizzy') {
       for (let i = 0; i < 3; i++) {
         const a = t * 4 + i * TAU / 3;
-        star(b.x + Math.cos(a) * 14, b.y - Hh - 4 + Math.sin(a) * 4, 4, '#ffd84a', a);
+        starOn(c, b.x + Math.cos(a) * 14, b.y - Hh - 4 + Math.sin(a) * 4, 4, '#ffd84a', a);
       }
     }
+  }
+  function hexPathOn(c, x, y, r) {
+    c.beginPath();
+    for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; i ? c.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r) : c.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); }
+    c.closePath();
+  }
+  function starOn(c, x, y, r, col, rot) {
+    c.fillStyle = col;
+    c.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = rot + i * Math.PI / 5, q = i % 2 ? r * 0.45 : r;
+      i ? c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q) : c.moveTo(x + Math.cos(a) * q, y + Math.sin(a) * q);
+    }
+    c.closePath(); c.fill();
   }
 
   function star(x, y, r, col, rot) {
@@ -635,24 +770,18 @@ const Render = (() => {
       ctx.globalCompositeOperation = 'source-over';
     }
     ctx.restore();
-    // 重量标签 + 会孵出什么
+    // 标签：要多少力气、会孵出什么稀有度
     if (e.state === 'idle' && !S.over) {
-      const dl = hyp(e.x - S.leader.x, e.y - S.leader.y);
-      if (dl < 340) {
-        const pw = squadPower(), ok = pw >= e.weight;
+      const g = S.group;
+      const dl = hyp(e.x - g.x, e.y - g.y);
+      if (dl < 360) {
+        const spare = squadPower() - carriedWeight(), ok = spare >= e.weight;
         const y = e.y + 18;
         ctx.save();
-        ctx.globalAlpha = clamp((340 - dl) / 80, 0, 1);
-        pill(e.x, y, `需 ${e.weight} 力 · ${e.pts}分`, ok ? '#2f6b4f' : '#7a2f36', ok ? '#bff5d8' : '#ffd0d4');
-        if (e.hatch && e.hatch.length) {
-          const n = e.hatch.length, sz = 16, gap = 15, x0 = e.x - (n - 1) * gap / 2, iy = y + 22;
-          ctx.fillStyle = 'rgba(20,14,24,0.75)';
-          ctx.beginPath(); ctx.roundRect(x0 - 11, iy - 11, (n - 1) * gap + 22, 20, 10); ctx.fill();
-          e.hatch.forEach((s, k) => {
-            const im = IMG[`bot_${s}_${roleColor(s, k + 1)}`];
-            if (im && im.width) { const w = sz * im.width / im.height; ctx.drawImage(im, x0 + k * gap - w / 2, iy - sz / 2 - 1, w, sz); }
-          });
-        }
+        ctx.globalAlpha = clamp((360 - dl) / 80, 0, 1);
+        pill(e.x, y, `需 ${e.weight} 力`, ok ? '#2f6b4f' : '#7a2f36', ok ? '#bff5d8' : '#ffd0d4');
+        const R = RARITY[e.rarity];
+        pill(e.x, y + 21, `孵出${R.name}`, 'rgba(20,14,24,0.85)', R.color, 11);
         ctx.restore();
       }
     }
@@ -774,21 +903,6 @@ const Render = (() => {
     }
   }
 
-  function drawBaby(b, t) {
-    const img = IMG.dragon_awake;
-    const k = 0.13, w = 657 * k, h = 603 * k;
-    const bob = Math.abs(Math.sin(b.t * 6)) * 6;
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.beginPath(); ctx.ellipse(b.x, b.y + h * 0.45, w * 0.35, 5, 0, 0, TAU); ctx.fill();
-    ctx.save(); ctx.translate(b.x, b.y - bob);
-    if (G.S.leader.x > b.x) ctx.scale(-1, 1);
-    if (img.width) ctx.drawImage(img, -w / 2, -h / 2, w, h);
-    ctx.restore();
-    const gr = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, 60);
-    gr.addColorStop(0, 'rgba(255,210,120,0.25)'); gr.addColorStop(1, 'rgba(255,210,120,0)');
-    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(b.x, b.y, 60, 0, TAU); ctx.fill();
-  }
-
   // 蘑菇丛预渲染成一张图（发光模糊很贵，只画一次）
   function buildCanopy(z) {
     const pad = 40, R = z.r * 1.25 + pad;
@@ -897,10 +1011,10 @@ const Render = (() => {
   }
 
   function drawDragonUI(S, t) {
-    const Ld = S.leader;
+    const g = S.group;
     for (const d of S.dragons) {
       const top = d.mode === 'sleep' ? d.y - 518 * d.scale * 0.42 : d.y - 603 * d.scale * 0.45;
-      const dl = hyp(d.x - Ld.x, d.y - Ld.y);
+      const dl = hyp(d.x - g.x, d.y - g.y);
       if (d.mode === 'sleep') {
         if (d.alert > 2 || dl < d.hearR + 150) {
           const bw = 100, x = d.x - bw / 2, y = top - 6;
@@ -936,11 +1050,14 @@ const Render = (() => {
     ctx.restore();
   }
 
-  function drawLeaderUI(S, t) {
-    const Ld = S.leader;
-    // 护盾层数
+  // 整群的提示：护盾层数、护盾特效、冲刺体力
+  function drawGroupUI(S, t) {
+    const g = S.group;
+    // 这群机器人最上面的位置
+    let top = g.y;
+    for (const b of S.bots) if (b.state !== 'dizzy' && b.y < top) top = b.y;
     if (S.shields > 0) {
-      const n = S.shields, gap = 11, x0 = Ld.x - (n - 1) * gap / 2, y = Ld.y - 64;
+      const n = S.shields, gap = 11, x0 = g.x - (n - 1) * gap / 2, y = top - 58;
       for (let k = 0; k < n; k++) {
         hexPath(x0 + k * gap, y, 5.5);
         ctx.fillStyle = 'rgba(159,211,255,0.9)'; ctx.fill();
@@ -951,18 +1068,19 @@ const Render = (() => {
       const k = 1 - S.shieldFx / 0.7;
       ctx.save();
       ctx.globalAlpha = (1 - k) * 0.8;
-      hexPath(Ld.x, Ld.y - 16, 50 + k * 60);
+      hexPath(g.x, g.y - 16, 70 + k * 70);
       ctx.fillStyle = 'rgba(159,211,255,0.18)'; ctx.fill();
       ctx.strokeStyle = '#9fd3ff'; ctx.lineWidth = 4; ctx.stroke();
       ctx.restore();
     }
-    if (Ld.stamina < Ld.maxStam - 0.01) {
-      const w = 40, x = Ld.x - w / 2, y = Ld.y + 14;
+    if (g.stamina < g.maxStam - 0.01) {
+      let bottom = g.y;
+      for (const b of S.bots) if (b.state !== 'dizzy' && b.y > bottom) bottom = b.y;
+      const w = 56, x = g.x - w / 2, y = bottom + 16;
       ctx.fillStyle = 'rgba(20,14,24,0.75)'; ctx.fillRect(x - 1, y - 1, w + 2, 6);
-      ctx.fillStyle = Ld.stamina < 0.3 ? '#f25c66' : '#7cc4ff';
-      ctx.fillRect(x, y, w * Ld.stamina / Ld.maxStam, 4);
+      ctx.fillStyle = g.stamina < 0.3 ? '#f25c66' : '#ff9a5c';
+      ctx.fillRect(x, y, w * g.stamina / g.maxStam, 4);
     }
-    if (Ld.stun > 0) label(Ld.x, Ld.y - 58, '晕～', '#ffd84a', 14);
   }
 
   function drawTexts(S) {
@@ -974,7 +1092,7 @@ const Render = (() => {
   }
 
   function drawNestArrow(S, t) {
-    if (!S.carry) return;
+    if (!S.carried.length) return;
     const N = S.L.nest, p = worldToScreen(N.x, N.y);
     const m = 46;
     if (p.x > m && p.x < W - m && p.y > m && p.y < H - m) return;
@@ -1016,12 +1134,14 @@ const Render = (() => {
       mctx.strokeStyle = '#120c16'; mctx.lineWidth = 2; mctx.stroke();
     }
     for (const b of S.bats) { mctx.fillStyle = '#b98cff'; mctx.beginPath(); mctx.arc(b.x * k, b.y * k, 3.5, 0, TAU); mctx.fill(); }
-    const Ld = S.leader;
+    for (const b of S.bots) if (b.state !== 'dizzy') { mctx.fillStyle = '#f6ead0'; mctx.fillRect(b.x * k - 1.5, b.y * k - 1.5, 3, 3); }
+    const g = S.group;
     mctx.fillStyle = '#fff'; mctx.strokeStyle = '#f25c66'; mctx.lineWidth = 2.5;
-    mctx.beginPath(); mctx.arc(Ld.x * k, Ld.y * k, 5.5, 0, TAU); mctx.fill(); mctx.stroke();
+    mctx.beginPath(); mctx.arc(g.x * k, g.y * k, 5.5, 0, TAU); mctx.fill(); mctx.stroke();
+    if (g.target) { mctx.fillStyle = '#ffd84a'; mctx.beginPath(); mctx.arc(g.target.x * k, g.target.y * k, 3.5, 0, TAU); mctx.fill(); }
     mctx.strokeStyle = 'rgba(246,234,208,0.6)'; mctx.lineWidth = 2;
     mctx.strokeRect(viewX * k, viewY * k, (W / scale) * k, (H / scale) * k);
   }
 
-  return { resize, draw, prepareLevel, screenToWorld, worldToScreen, get scale() { return scale; } };
+  return { resize, draw, prepareLevel, screenToWorld, worldToScreen, drawBot, get scale() { return scale; } };
 })();

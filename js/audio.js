@@ -179,6 +179,10 @@ const SFX = (() => {
     click() { tone(800, 0.05, { type: 'triangle', vol: 0.04 }); },
     buy() { tone(880, 0.1, { type: 'triangle', vol: 0.06 }); tone(1320, 0.2, { type: 'triangle', vol: 0.06, delay: 0.08 }); },
     star(i) { tone(mtof(76 + i * 4), 0.35, { type: 'triangle', vol: 0.08 }); },
+    bell() {
+      [88, 91, 96, 91].forEach((n, i) => tone(mtof(n), 1.1, { type: 'sine', vol: 0.06, delay: i * 0.16, bus: musicIn || sfxBus }));
+      tone(mtof(100), 1.4, { type: 'triangle', vol: 0.025, delay: 0.64, bus: musicIn || sfxBus });
+    },
     gate() {
       noise(1.2, { f: 260, f2: 60, vol: 0.28, attack: 0.04 });
       tone(70, 1.0, { type: 'sawtooth', slide: 35, vol: 0.12, attack: 0.05 });

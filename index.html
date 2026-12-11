@@ -27,11 +27,16 @@
     </div>
   </div>
 
-  <!-- 中上：时间 / 分数 -->
+  <!-- 中上：天亮倒计时 / 蛋 / 龙醒次数 -->
   <div id="hud-top" class="pill">
     <div id="lvl-name">第1关</div>
-    <div class="row mid"><span class="candle">🕯️</span><span id="timer">3:00</span><span id="score">0 分</span></div>
+    <div class="row mid">
+      <span class="candle">🕯️</span><span id="timer">2:30</span>
+      <span class="hud-stat">蛋 <b id="eggs-n">0/2</b></span>
+      <span class="hud-stat">龙醒 <b id="wakes-n">0</b></span>
+    </div>
     <div class="time-bar"><div id="time-fill"></div></div>
+    <div id="par"></div>
     <div id="stars-goal"></div>
   </div>
 
@@ -45,12 +50,12 @@
     <canvas id="minimap"></canvas>
   </div>
 
-  <!-- 左下：军团 -->
+  <!-- 左下：伙伴 -->
   <div id="hud-squad" class="pill">
     <img src="assets/bot_round_coral.png" alt="">
     <div>
-      <div class="lbl">军团 <b id="squad-n">×2</b><span class="pw-lbl">力气 <b id="squad-power">2</b></span></div>
-      <div class="roles-row"><span id="squad-roles"></span><span id="squad-dizzy"></span></div>
+      <div class="lbl">伙伴 <b id="squad-n">×2</b><span class="pw-lbl">力气 <b id="squad-power">2</b></span></div>
+      <div class="roles-row"><span id="squad-rar"></span><span id="squad-dizzy"></span></div>
     </div>
   </div>
 
@@ -64,12 +69,11 @@
     </div>
   </div>
 
-  <!-- 下中：技能 -->
+  <!-- 下中：状态 -->
   <div id="hud-skills">
-    <div id="sk-sneak" class="skill"><kbd>Shift</kbd>/<kbd>C</kbd> 踮脚</div>
-    <div id="sk-dash" class="skill"><kbd>空格</kbd> 冲刺</div>
-    <div id="sk-lullaby" class="skill gone">Q 摇篮曲</div>
-    <div id="sk-shield" class="skill shield gone">🛡 护盾</div>
+    <div id="sk-mode" class="skill">停着</div>
+    <div id="sk-shield" class="skill shield gone">护盾</div>
+    <div id="sk-bell" class="skill bell gone">安眠铃</div>
     <div id="sk-hidden" class="skill hide gone">🍄 隐蔽中</div>
   </div>
 </div>

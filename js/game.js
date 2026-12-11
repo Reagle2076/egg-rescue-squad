@@ -1,13 +1,16 @@
 'use strict';
 // =============================================================
-// 蛋蛋大盗 · 核心玩法
+// 蛋蛋大盗 v4 · 核心玩法
+// 没有队长：玩家用鼠标指挥整群机器人（group 是这群的中心点）
 // =============================================================
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
 const hyp = Math.hypot;
 const rand = (a, b) => a + Math.random() * (b - a);
-const WALL_M = 46; // 洞壁厚度
+const WALL_M = 46;               // 洞壁厚度
+const SNEAK_R = 170, DASH_R = 420; // 点击距离：近 = 踮脚，远 = 冲刺
+const BASE_SPD = 175;
 
 // ---------------- 图片 ----------------
 const IMG = {};
@@ -26,56 +29,44 @@ function loadImages(onProgress) {
   })));
 }
 
-// ---------------- 工坊（金币 → 军团）----------------
-const WORKSHOP = [
-  { id: 'recruit', name: '招募搬运工', to: 'round',   cost: 10, desc: '军团 +1：直接加入一个搬运工' },
-  { id: 'square',  name: '改造成大力士', to: 'square',  cost: 6,  from: 'round', desc: '把 1 个搬运工改成大力士（力气 1 → 2）' },
-  { id: 'droplet', name: '改造成消音师', to: 'droplet', cost: 6,  from: 'round', desc: '把 1 个搬运工改成消音师（全队更安静）' },
-  { id: 'hexagon', name: '改造成盾卫',   to: 'hexagon', cost: 8,  from: 'round', desc: '把 1 个搬运工改成盾卫（多 1 层护盾）' },
-];
-
-// ---------------- 全局状态 ----------------
-// army = 队长以外所有伙伴的职业，跨关保留
+// ---------------- 存档（跨关保留的军团）----------------
+function pickName(used) {
+  const pool = NAME_POOL.filter(n => !used.has(n));
+  return pool.length ? pool[Math.random() * pool.length | 0] : '小' + (used.size + 1);
+}
+function makeRobotData(rarity, run, usedNames) {
+  const used = usedNames || new Set(run.robots.map(r => r.name));
+  const name = pickName(used);
+  used.add(name);
+  return {
+    id: run.nextId++, name, rarity,
+    shape: SHAPES[Math.random() * 4 | 0], color: COLORS[Math.random() * 5 | 0],
+    personality: PERSONALITY_ORDER[Math.random() * 4 | 0], parts: [],
+  };
+}
 function newRun() {
-  return { coins: 0, army: ['round'], best: [0, 0, 0, 0, 0], playTime: 0, level: 0, peakArmy: 2 };
+  const run = { v: 4, coins: 0, robots: [], inventory: { arm: 0, pad: 0, shield: 0, bell: 0 },
+    best: [0, 0, 0, 0, 0], bestTime: [0, 0, 0, 0, 0], playTime: 0, level: 0, wakesTotal: 0, nextId: 1 };
+  run.robots.push(makeRobotData('normal', run));
+  run.robots.push(makeRobotData('normal', run));
+  return run;
 }
 const G = { phase: 'loading', levelIndex: 0, run: newRun(), seenHints: new Set(), S: null };
 
 function saveGame() {
-  try { localStorage.setItem('eh3_save', JSON.stringify({ v: 2, run: G.run, hints: [...G.seenHints] })); } catch (e) { }
+  try { localStorage.setItem('eh4_save', JSON.stringify({ run: G.run, hints: [...G.seenHints] })); } catch (e) { }
 }
 function loadGame() {
   try {
-    const raw = localStorage.getItem('eh3_save');
+    const raw = localStorage.getItem('eh4_save');
     if (!raw) return null;
     const d = JSON.parse(raw);
-    if (!d || !d.run || typeof d.run.level !== 'number') return null;
-    if (!Array.isArray(d.run.army)) d.run.army = ['round']; // 旧存档
-    d.run.army = d.run.army.filter(s => ROLES[s]);
+    if (!d || !d.run || d.run.v !== 4 || !Array.isArray(d.run.robots)) return null;
     return d;
   } catch (e) { return null; }
 }
 
-// 军团统计（team = 当前清醒的机器人，含队长）
-function armyStats(shapes) {
-  const n = { round: 0, square: 0, droplet: 0, hexagon: 0 };
-  for (const s of shapes) n[s]++;
-  let power = 0;
-  for (const s of shapes) power += ROLES[s].power;
-  return {
-    n, count: shapes.length, power,
-    hush: Math.max(0.5, Math.pow(0.93, n.droplet)),
-    lullaby: Math.min(3, Math.ceil(n.droplet / 2)),
-    shields: Math.min(6, n.hexagon),
-  };
-}
-function roleColor(shape, idx) {
-  const cs = ROLES[shape].colors;
-  return cs[idx % cs.length];
-}
-
-const Input = { keys: {}, mouse: { down: false, x: 0, y: 0 }, sneakToggle: false };
-
+const Input = { mouse: { down: false, x: 0, y: 0, inside: false }, press: null };
 const ZONE_NOISE = { moss: 0.45, gravel: 2.1, bridge: 1.8, shadow: 0.35 };
 
 // ---------------- 工具 ----------------
@@ -131,14 +122,26 @@ function collide(e, r) {
     if (d > R - r) { e.x = cx + dx / d * (R - r); e.y = cy + dy / d * (R - r); }
   }
 }
-// ---------------- 实体工厂 ----------------
-function makeBot(x, y, shape, idx) {
+function blockedAt(x, y, r) {
+  const S = G.S, L = S.L;
+  for (const k of L.rocks) if (hyp(x - k[0], y - k[1]) < k[2] + r) return true;
+  for (const d of S.dragons) if (d.mode === 'sleep' && hyp(x - d.x, y - d.y - d.bodyOff) < d.bodyR + r) return true;
+  const inR = w => x > w[0] - r && x < w[0] + w[2] + r && y > w[1] - r && y < w[1] + w[3] + r;
+  for (const w of L.walls) if (inR(w)) return true;
+  for (const w of L.blocks) if (inR(w)) return true;
+  for (const g of S.gates) if (!g.open && inR(g.rect)) return true;
+  return x < WALL_M + r || y < WALL_M + r || x > L.w - WALL_M - r || y > L.h - WALL_M - r;
+}
+
+// ---------------- 实体 ----------------
+function makeBot(data, x, y) {
   return {
-    x, y, vx: 0, vy: 0, shape, color: roleColor(shape, idx), idx,
-    state: 'follow', dizzyT: 0, invuln: 0, phase: Math.random() * TAU,
-    blinkT: rand(1, 4), blink: 0, lookX: 1, lookY: 0, pop: 1, hopZ: 0, hop: null, farT: 0,
+    data, x, y, vx: 0, vy: 0, state: 'ok', dizzyT: 0, invuln: 0, phase: Math.random() * TAU,
+    blinkT: rand(1, 4), blink: 0, lookX: 1, lookY: 0, glanceT: rand(1, 3), pop: 1, hopZ: 0, hop: null, farT: 0,
+    target: [x, y], ph: Math.random() * TAU, eggRef: null, slot: null,
   };
 }
+function botPower(b) { let p = 1; for (const q of b.data.parts) if (q === 'arm') p++; return p; }
 function makeDragon(def, L) {
   const scale = def.scale || 0.55;
   return {
@@ -157,42 +160,29 @@ function makeDragon(def, L) {
 function startLevel(i) {
   const L = LEVELS[i];
   G.levelIndex = i;
-  // 军团不够保底人数时，援军补上搬运工
-  const army = G.run.army.filter(s => ROLES[s]);
-  let reinforce = 0;
-  while (army.length + 1 < L.floor) { army.push('round'); reinforce++; }
-  const maxStam = 2.2;
+  const N = L.nest;
   const S = {
-    L, t: 0, timeLeft: L.time, timeMax: L.time,
-    score: 0, coinsGot: 0, over: false, endDelay: null, targetHit: false,
-    leader: Object.assign(makeBot(L.nest.x + 46, L.nest.y + 6, 'round', 0), { stun: 0, invuln: 0, stamina: maxStam, maxStam, dirX: 1, dirY: 0, dashing: false }),
+    L, t: 0, timeLeft: L.time, timeMax: L.time, par: L.par,
+    delivered: 0, wakes: 0, coinsGot: 0, over: false, endDelay: null, parMissed: false, warned30: false, warnTick: 11,
+    group: { x: N.x, y: N.y, vx: 0, vy: 0, dirX: 1, dirY: 0, sdir: 0, tier: 'walk', mode: 'idle', target: null,
+             stamina: 2.2, maxStam: 2.2, dashing: false, regenWait: 0, speed: 0, stuckT: 0, side: 1 },
     bots: [], eggs: [], dragons: [], bats: [], coins: [], particles: [], ripples: [], texts: [],
-    zones: L.zones, carry: null, hatching: null, hatchQueue: [],
-    emission: 0, emitSmooth: 0, moveMode: 'walk', hidden: false, inNest: true, zinfo: null,
-    shake: 0, stepT: 0, lullabyUses: 0, lullabyMax: 0, lullabyFx: 0,
-    shields: 0, shieldFx: 0, stats: null,
+    zones: L.zones, carried: [], hatching: null, hatchQueue: [],
+    emission: 0, emitSmooth: 0, hidden: false, inNest: true, zinfo: null,
+    shake: 0, stepT: 0, shields: 0, shieldFx: 0, bellCD: 4, bellFx: 0, bellX: 0, bellY: 0, contactCD: 0,
     gates: (L.gates || []).map(g => ({ rect: [g.x, g.y, g.w, g.h], power: g.power, open: false, prog: 0, warnT: 0 })),
-    trail: [], trailNeed: 600, armyStart: army.length + 1, reinforce,
-    maxAlert: 0, anyAwake: false, warnTick: 11, mother: null, baby: null, knockedTotal: 0, hitsTaken: 0,
-    cam: { x: L.nest.x, y: L.nest.y }, nextSkin: 1,
+    maxAlert: 0, anyAwake: false, mother: null, knockedTotal: 0, stats: null,
+    slotSig: '', slotT: -9, cam: { x: N.x, y: N.y },
   };
   G.S = S;
-  for (const shape of army) S.bots.push(makeBot(L.nest.x, L.nest.y, shape, S.nextSkin++));
-  // 队伍在窝里盘成一圈（像贪吃蛇）
-  const N = L.nest, a0 = Math.atan2(S.leader.y - N.y, S.leader.x - N.x), M = 160;
-  for (let k = 0; k <= M; k++) {
-    const t = k / M, a = a0 - (1 - t) * TAU * 2.2, r = 18 + t * 30;
-    S.trail.push({ x: N.x + Math.cos(a) * r * (1 + (1 - t) * 0.6), y: N.y + Math.sin(a) * r * 0.88 * (1 + (1 - t) * 0.6) });
-  }
-  S.trail.push({ x: S.leader.x, y: S.leader.y });
-  const st = refreshStats();
-  S.lullabyMax = S.lullabyUses = st.lullaby;
-  S.shields = st.shields;
-  for (const [type, x, y, hatch] of L.eggs) {
+  G.run.robots.forEach((d, k) => {
+    const a = k / Math.max(1, G.run.robots.length) * TAU;
+    S.bots.push(makeBot(d, N.x + Math.cos(a) * 30, N.y + Math.sin(a) * 26));
+  });
+  for (const [type, x, y] of L.eggs) {
     const T = EGG_TYPES[type];
-    S.eggs.push(Object.assign({ type, x, y, homeX: x, homeY: y, vx: 0, vy: 0, state: 'idle', wobble: 0, warnT: 0, lift: 0 }, {
-      name: T.name, weight: T.weight, pts: T.pts, hatch: hatch || T.hatch, r: T.r,
-    }));
+    S.eggs.push({ type, x, y, homeX: x, homeY: y, vx: 0, vy: 0, state: 'idle', wobble: 0, warnT: 0, lift: 0,
+      name: T.name, weight: T.weight, rarity: T.rarity, r: T.r, tx: x, ty: y, crew: [] });
   }
   for (const d of L.dragons) {
     const dr = makeDragon(d, L);
@@ -226,23 +216,29 @@ function startLevel(i) {
     const n3 = Math.max(4, (w[2] * w[3]) / 5000 | 0);
     for (let k = 0; k < n3; k++) S.lavaCells.push({ x: w[0] + rr() * w[2], y: w[1] + rr() * w[3], r: 6 + rr() * 16, ph: rr() * TAU, sp: 0.6 + rr() * 1.4 });
   }
+  const st = refreshStats();
+  S.shields = st.shields;
   Render.prepareLevel(S);
-  // 开局把伙伴直接摆到队形位置
-  updateFollowers(0, 175);
-  for (const b of S.bots) { const t = b.target; if (t) { b.x = t[0]; b.y = t[1]; collide(b, 13); } }
+  updateFormation(0, BASE_SPD);
+  for (const b of S.bots) { b.x = b.target[0]; b.y = b.target[1]; collide(b, 13); }
   SFX.setMode('calm');
 }
 
-// 当前清醒的机器人（含队长）的统计
+// 当前清醒的机器人统计
 function refreshStats() {
   const S = G.S;
-  const team = ['round'];
-  for (const b of S.bots) if (b.state !== 'dizzy') team.push(b.shape);
-  S.stats = armyStats(team);
+  let count = 0, power = 0, pads = 0, shields = 0, bells = 0;
+  for (const b of S.bots) {
+    if (b.state === 'dizzy') continue;
+    count++; power++;
+    for (const p of b.data.parts) { if (p === 'arm') power++; else if (p === 'pad') pads++; else if (p === 'shield') shields++; else if (p === 'bell') bells++; }
+  }
+  S.stats = { count, power, pads, shields, bells, hush: Math.max(0.5, Math.pow(0.92, pads)) };
   return S.stats;
 }
-function squadCount() { return G.S.stats ? G.S.stats.count : 1; }
-function squadPower() { return G.S.stats ? G.S.stats.power : 1; }
+function squadCount() { return G.S.stats ? G.S.stats.count : 0; }
+function squadPower() { return G.S.stats ? G.S.stats.power : 0; }
+function carriedWeight() { let w = 0; for (const e of G.S.carried) w += e.weight; return w; }
 
 // ---------------- 粒子 ----------------
 function addParticle(p) { const P = G.S.particles; if (P.length < 600) P.push(Object.assign({ life: 1, max: 1, vx: 0, vy: 0, rot: 0, vr: 0, g: 0 }, p)); }
@@ -259,18 +255,15 @@ function spawnDust(x, y, n = 6, col = 'rgba(190,170,150,0.5)') {
     addParticle({ type: 'dust', x: x + rand(-8, 8), y: y + rand(-4, 4), vx: Math.cos(a) * s, vy: Math.sin(a) * s * 0.5 - 15, life: rand(0.4, 0.8), max: 0.8, size: rand(4, 9), color: col });
   }
 }
-function floatText(x, y, text, color = '#ffe28a') {
-  G.S.texts.push({ x, y, text, color, life: 1.3 });
-}
+function floatText(x, y, text, color = '#ffe28a') { G.S.texts.push({ x, y, text, color, life: 1.4 }); }
 
-// ---------------- 提示 ----------------
 function hint(key, text, dur = 4.5) {
   if (G.seenHints.has(key)) return;
   G.seenHints.add(key);
   showBanner(text, dur);
 }
 
-// ---------------- 噪音爆发（蝙蝠、掉蛋等）----------------
+// 噪音爆发（蝙蝠、掉蛋、推门）
 function noiseBurst(x, y, amt, radius) {
   for (const d of G.S.dragons) {
     if (d.mode !== 'sleep') continue;
@@ -280,113 +273,133 @@ function noiseBurst(x, y, amt, radius) {
   }
 }
 
-// ---------------- 主更新 ----------------
+// =============================================================
+// 主更新
+// =============================================================
 function update(dt) {
-  const S = G.S, L = S.L, Ld = S.leader;
+  const S = G.S, L = S.L, g = S.group;
   S.t += dt;
   if (!S.over) S.timeLeft -= dt;
   S.shake = Math.max(0, S.shake - dt * 30);
-  if (S.lullabyFx > 0) S.lullabyFx -= dt;
-
-  // ---- 输入 ----
-  let ix = 0, iy = 0;
-  const K = Input.keys;
-  if (K.w || K.arrowup) iy -= 1;
-  if (K.s || K.arrowdown) iy += 1;
-  if (K.a || K.arrowleft) ix -= 1;
-  if (K.d || K.arrowright) ix += 1;
-  if (!ix && !iy && Input.mouse.down) {
-    const w = Render.screenToWorld(Input.mouse.x, Input.mouse.y);
-    const dx = w.x - Ld.x, dy = w.y - Ld.y;
-    if (hyp(dx, dy) > 16) { ix = dx; iy = dy; }
-  }
-  const il = hyp(ix, iy);
-  if (il > 0) { ix /= il; iy /= il; }
-  if (Ld.stun > 0 || S.over) { ix = 0; iy = 0; Ld.stun -= dt; }
-  if (Ld.invuln > 0) Ld.invuln -= dt;
-
+  if (S.contactCD > 0) S.contactCD -= dt;
   const st = refreshStats();
-  const power = st.power;
-  const sneaking = !!(K.shift || Input.sneakToggle);
-  const wantDash = !!K[' '] && !sneaking && il > 0;
-  const dashing = wantDash && Ld.stamina > 0.05;
-  if (dashing) { Ld.stamina = Math.max(0, Ld.stamina - dt); if (!Ld.dashing) SFX.dash(); Ld.regenWait = 0.5; }
-  else { if (Ld.regenWait > 0) Ld.regenWait -= dt; else Ld.stamina = Math.min(Ld.maxStam, Ld.stamina + dt * 0.45); }
-  Ld.dashing = dashing;
-  S.moveMode = sneaking ? 'sneak' : dashing ? 'dash' : 'walk';
 
-  let spd = 175;
-  const modeK = sneaking ? 0.45 : dashing ? 1.65 : 1;
-  spd *= modeK;
-  if (S.carry) {
-    // 力气比蛋重越多，搬得越快
-    const ratio = S.carry.weight / power;
+  // ---- 鼠标：点哪走哪，点的远近决定快慢 ----
+  if (Input.press && !S.over) {
+    const w = Render.screenToWorld(Input.press.x, Input.press.y);
+    const d = hyp(w.x - g.x, w.y - g.y);
+    g.tier = d < SNEAK_R ? 'sneak' : d > DASH_R ? 'dash' : 'walk';
+    g.target = { x: clamp(w.x, WALL_M, L.w - WALL_M), y: clamp(w.y, WALL_M, L.h - WALL_M) };
+    g.stuckT = 0;
+    if (g.tier === 'dash') SFX.dash();
+  }
+  Input.press = null;
+  if (Input.mouse.down && g.target && !S.over) {
+    const w = Render.screenToWorld(Input.mouse.x, Input.mouse.y);
+    g.target.x = clamp(w.x, WALL_M, L.w - WALL_M); g.target.y = clamp(w.y, WALL_M, L.h - WALL_M);
+  }
+  if (S.over) g.target = null;
+
+  // ---- 群体移动 ----
+  let ix = 0, iy = 0, dist = 0;
+  if (g.target) {
+    const dx = g.target.x - g.x, dy = g.target.y - g.y;
+    dist = hyp(dx, dy);
+    if (dist < 10 && !Input.mouse.down) g.target = null;
+    else if (dist > 1) { ix = dx / dist; iy = dy / dist; }
+  }
+  // 被石头卡住时往旁边绕
+  if (g.target && dist > 30 && g.speed < 15) {
+    g.stuckT += dt;
+    if (g.stuckT > 0.25) {
+      const a = Math.atan2(iy, ix);
+      const l = a + 1.1, r = a - 1.1;
+      const okL = !blockedAt(g.x + Math.cos(l) * 40, g.y + Math.sin(l) * 40, 16);
+      const okR = !blockedAt(g.x + Math.cos(r) * 40, g.y + Math.sin(r) * 40, 16);
+      if (okL !== okR) g.side = okL ? 1 : -1;
+      const b = a + 1.1 * g.side;
+      ix = Math.cos(b); iy = Math.sin(b);
+      if (g.stuckT > 1.6) { g.stuckT = 0; g.side = -g.side; }
+    }
+  } else if (g.speed > 40) g.stuckT = 0;
+
+  // 大家都晕倒了就走不动
+  if (st.count === 0 && g.target) { g.target = null; showBanner('大家都晕倒了！等一会儿，它们会自己醒过来……', 2.5, 'danger'); }
+  const moving = !!g.target && dist > 1;
+  const wantDash = moving && g.tier === 'dash';
+  const dashing = wantDash && g.stamina > 0.05;
+  if (dashing) { g.stamina = Math.max(0, g.stamina - dt); g.regenWait = 0.5; }
+  else if (g.regenWait > 0) g.regenWait -= dt;
+  else g.stamina = Math.min(g.maxStam, g.stamina + dt * 0.45);
+  g.dashing = dashing;
+  g.mode = !moving ? 'idle' : g.tier === 'sneak' ? 'sneak' : dashing ? 'dash' : 'walk';
+  if (wantDash && !dashing && g.stamina <= 0.05) hint('stamina', '冲刺的体力用完了，大家改成正常走。歇一会儿就恢复。', 3.5);
+
+  let spd = BASE_SPD * (g.mode === 'sneak' ? 0.45 : g.mode === 'dash' ? 1.65 : 1);
+  const W = carriedWeight();
+  if (W > 0) {
+    const ratio = W / Math.max(1, st.power);
     const pen = 0.5 * Math.min(ratio, 1) + (ratio > 1 ? 0.25 * (ratio - 1) : 0);
     spd *= clamp(1 - pen, 0.3, 1);
   }
   S.modeSpeed = spd;
-  const k = Math.min(1, dt * 11);
-  Ld.vx += (ix * spd - Ld.vx) * k;
-  Ld.vy += (iy * spd - Ld.vy) * k;
-  Ld.x += Ld.vx * dt; Ld.y += Ld.vy * dt;
-  collide(Ld, 15);
-  const sp = hyp(Ld.vx, Ld.vy);
-  if (sp > 20) { Ld.dirX = Ld.vx / sp; Ld.dirY = Ld.vy / sp; Ld.lookX = Ld.dirX; Ld.lookY = Ld.dirY; }
-  animBot(Ld, dt, sp);
+  const want = moving ? Math.min(spd, dist * 5) : 0;
+  const k = Math.min(1, dt * 10);
+  g.vx += (ix * want - g.vx) * k; g.vy += (iy * want - g.vy) * k;
+  g.x += g.vx * dt; g.y += g.vy * dt;
+  collide(g, 16);
+  g.speed = hyp(g.vx, g.vy);
+  if (g.speed > 20) { g.dirX = g.vx / g.speed; g.dirY = g.vy / g.speed; }
+  const ta = Math.atan2(g.dirY, g.dirX);
+  let da = ta - g.sdir;
+  while (da > Math.PI) da -= TAU; while (da < -Math.PI) da += TAU;
+  g.sdir += da * Math.min(1, dt * 3);
 
   // ---- 区域 ----
-  const zi = zoneInfo(Ld.x, Ld.y);
-  S.zinfo = zi;
-  S.hidden = zi.hidden;
-  S.inNest = hyp(Ld.x - L.nest.x, Ld.y - L.nest.y) < L.nest.r;
-  if (zi.hidden) hint('hide', '躲进蘑菇丛：这里噪音很小，醒着的龙也看不见你。');
-  if (zi.gravel && sp > 20) hint('gravel', '脚下是金币地毯，叮当响，噪音翻倍！踮脚走或者绕开。');
-  if (zi.bridge && sp > 20) hint('bridge', '木桥嘎吱嘎吱……过桥时最好踮脚。');
+  const zi = zoneInfo(g.x, g.y);
+  S.zinfo = zi; S.hidden = zi.hidden;
+  S.inNest = hyp(g.x - L.nest.x, g.y - L.nest.y) < L.nest.r;
+  if (zi.hidden) hint('hide', '躲进蘑菇丛：这里噪音很小，醒着的龙也看不见你们。');
+  if (zi.gravel && g.speed > 20) hint('gravel', '脚下是金币地毯，叮当响，噪音翻倍！踮着脚走，或者绕开。');
+  if (zi.bridge && g.speed > 20) hint('bridge', '木桥嘎吱嘎吱……过桥时最好踮脚。');
 
   // ---- 噪音 ----
   let base = 0;
-  if (sp > 12) base = (sneaking ? 6 : dashing ? 55 : 24) * clamp(sp / Math.max(1, spd), 0.3, 1.1);
-  let carryM = 1;
-  if (S.carry) carryM = 1 + 0.7 * Math.min(1.5, S.carry.weight / power);
+  if (g.speed > 12) base = (g.mode === 'sneak' ? 6 : g.mode === 'dash' ? 55 : 24) * clamp(g.speed / Math.max(1, spd), 0.3, 1.1);
+  const carryM = W > 0 ? 1 + 0.7 * Math.min(1.5, W / Math.max(1, st.power)) : 1;
   S.emission = base * carryM * zi.m * st.hush;
   S.emitSmooth = lerp(S.emitSmooth, S.emission, Math.min(1, dt * 6));
-
-  // 脚步声 + 声波
-  if (sp > 20) {
-    S.stepT -= dt * (sp / 60);
+  if (g.speed > 20) {
+    S.stepT -= dt * (g.speed / 60);
     if (S.stepT <= 0) {
       S.stepT = 1;
-      SFX.step(sneaking ? 'sneak' : dashing ? 'dash' : zi.gravel ? 'gravel' : zi.bridge ? 'bridge' : 'walk');
-      if (S.emission > 3) S.ripples.push({ x: Ld.x, y: Ld.y + 4, r: 6, maxR: clamp(18 + S.emission * 3.2, 24, 340), life: 0.9, max: 0.9 });
-      if (dashing) spawnDust(Ld.x, Ld.y + 6, 2);
+      SFX.step(g.mode === 'sneak' ? 'sneak' : g.mode === 'dash' ? 'dash' : zi.gravel ? 'gravel' : zi.bridge ? 'bridge' : 'walk');
+      if (S.emission > 3) S.ripples.push({ x: g.x, y: g.y + 4, r: 6, maxR: clamp(18 + S.emission * 3.2, 24, 340), life: 0.9, max: 0.9 });
+      if (g.mode === 'dash') spawnDust(g.x, g.y + 6, 2);
     }
   }
 
-  // ---- 跟随者 ----
-  updateFollowers(dt, spd);
-
-  // ---- 蛋 ----
-  updateEggs(dt, power, sneaking);
+  // ---- 队形、蛋、门 ----
+  updateFormation(dt, spd);
+  updateEggs(dt, st);
   updateHatching(dt);
-
-  // ---- 石门 ----
-  updateGates(dt, power);
+  updateGates(dt, st.power);
 
   // ---- 护盾：回窝补满 ----
   if (S.shieldFx > 0) S.shieldFx -= dt;
   if (S.inNest && S.shields < st.shields) {
     S.shields = st.shields;
-    floatText(Ld.x, Ld.y - 54, `护盾补满 ×${S.shields}`, '#9fd3ff');
+    floatText(g.x, g.y - 70, `护盾补满 ×${S.shields}`, '#9fd3ff');
   }
 
   // ---- 金币 ----
   for (const c of S.coins) {
     if (c.taken) continue;
     c.spin += dt * 3;
-    const dl = hyp(c.x - Ld.x, c.y - Ld.y);
-    if (dl < 80) { const pull = (1 - dl / 80) * 340 * dt; c.x += (Ld.x - c.x) / dl * pull; c.y += (Ld.y - c.y) / dl * pull; }
+    const dl = hyp(c.x - g.x, c.y - g.y);
+    if (dl < 90 && dl > 0.1) { const pull = (1 - dl / 90) * 340 * dt; c.x += (g.x - c.x) / dl * pull; c.y += (g.y - c.y) / dl * pull; }
     let got = dl < 26;
-    if (!got) for (const b of S.bots) if (b.state !== 'dizzy' && hyp(b.x - c.x, b.y - c.y) < 20) { got = true; break; }
+    if (!got) for (const b of S.bots) if (b.state !== 'dizzy' && Math.abs(b.x - c.x) < 22 && hyp(b.x - c.x, b.y - c.y) < 20) { got = true; break; }
     if (got) {
       c.taken = true; S.coinsGot += c.v;
       SFX.coin(); floatText(c.x, c.y - 12, '+' + c.v, '#ffd84a');
@@ -395,168 +408,134 @@ function update(dt) {
     }
   }
 
-  // ---- 龙 ----
   updateDragons(dt);
+  updateBats(dt);
+  updateBells(dt, st);
 
-  // ---- 蝙蝠 ----
-  updateBats(dt, sneaking, sp);
-
-  // ---- 救回晕倒的伙伴 ----
+  // ---- 晕倒的伙伴 ----
   for (const b of S.bots) {
     if (b.state !== 'dizzy') continue;
     b.dizzyT += dt;
     b.vx *= Math.pow(0.02, dt); b.vy *= Math.pow(0.02, dt);
     b.x += b.vx * dt; b.y += b.vy * dt;
     collide(b, 13);
-    const inNest = hyp(b.x - L.nest.x, b.y - L.nest.y) < L.nest.r;
-    if (b.dizzyT > 0.7 && (hyp(b.x - Ld.x, b.y - Ld.y) < 38 || inNest)) {
-      b.state = 'follow'; b.invuln = 1.2; b.pop = 0.6;
-      SFX.rescue(); floatText(b.x, b.y - 30, '救回！', '#9ff0c0');
+    let rescued = hyp(b.x - L.nest.x, b.y - L.nest.y) < L.nest.r || hyp(b.x - g.x, b.y - g.y) < 40;
+    if (!rescued) for (const o of S.bots) if (o !== b && o.state !== 'dizzy' && Math.abs(o.x - b.x) < 30 && hyp(o.x - b.x, o.y - b.y) < 28) { rescued = true; break; }
+    if (b.dizzyT > 0.7 && rescued) {
+      b.state = 'ok'; b.invuln = 1.2; b.pop = 0.6;
+      SFX.rescue(); floatText(b.x, b.y - 30, `${b.data.name}醒了！`, '#9ff0c0');
     } else if (b.dizzyT > 8) {
-      // 自己醒过来，一路蹦回队伍
-      b.state = 'follow'; b.invuln = 1.5; b.farT = 0;
-      b.hop = { fx: b.x, fy: b.y, t: 0, dur: clamp(hyp(b.x - Ld.x, b.y - Ld.y) / 500, 0.5, 1.4) };
-      floatText(b.x, b.y - 30, '我醒啦！', '#9ff0c0');
+      b.state = 'ok'; b.invuln = 1.5; b.farT = 0;
+      b.hop = { fx: b.x, fy: b.y, t: 0, dur: clamp(hyp(b.x - g.x, b.y - g.y) / 500, 0.5, 1.4) };
+      floatText(b.x, b.y - 30, `${b.data.name}自己醒啦！`, '#9ff0c0');
     }
   }
 
   // ---- 粒子 ----
-  for (const p of S.particles) {
-    p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt; p.rot += p.vr * dt;
-    if (p.type === 'zzz') { p.vx *= 0.99; }
-  }
+  for (const p of S.particles) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt; p.rot += p.vr * dt; }
   S.particles = S.particles.filter(p => p.life > 0);
   for (const r of S.ripples) { r.life -= dt; r.r = lerp(r.r, r.maxR, Math.min(1, dt * 4)); }
   S.ripples = S.ripples.filter(r => r.life > 0);
   for (const t of S.texts) { t.life -= dt; t.y -= dt * 34; }
   S.texts = S.texts.filter(t => t.life > 0);
 
-  // ---- 宝宝龙（终章）----
-  if (S.baby) {
-    const bb = S.baby;
-    const tx = Ld.x - Ld.dirX * 50, ty = Ld.y - Ld.dirY * 40 - 10;
-    bb.x = lerp(bb.x, tx, Math.min(1, dt * 3)); bb.y = lerp(bb.y, ty, Math.min(1, dt * 3));
-    bb.t += dt;
-  }
-
-  // ---- 提示 ----
-  if (S.maxAlert > 30 && !sneaking) hint('sneak', '龙听到动静了！按住 Shift（或按 C 切换）踮脚走，几乎没有声音。', 5);
+  // ---- 提示与计时 ----
+  if (S.maxAlert > 30 && g.mode !== 'sneak') hint('sneak', '龙听到动静了！点在离机器人们很近的地方，它们就会踮着脚走，几乎没声音。', 5);
   if (L.cycles) {
-    for (const d of S.dragons) if (d.mode === 'sleep' && d.light && hyp(d.x - Ld.x, d.y - Ld.y) < d.hearR) {
+    for (const d of S.dragons) if (d.mode === 'sleep' && d.light && hyp(d.x - g.x, d.y - g.y) < d.hearR) {
       hint('light', '注意！这条龙的 Z 变成了黄色小字——它在浅睡，最容易被吵醒。等它变回蓝色大 Z 再动。', 5.5);
       break;
     }
   }
-  if (S.timeLeft < 30 && !S.warned30 && !S.over) { S.warned30 = true; showBanner('天快亮了！还剩 30 秒', 3, 'danger'); }
-  if (S.timeLeft < S.warnTick - 1 && S.timeLeft > 0 && !S.over) { S.warnTick = Math.ceil(S.timeLeft); if (S.warnTick <= 10) SFX.tick(); }
+  const elapsed = S.timeMax - S.timeLeft;
+  if (!S.over && !S.parMissed && elapsed > S.par) { S.parMissed = true; showBanner('超过目标用时了，「快」这颗星没了。还是要在天亮前搬完！', 3); }
+  if (!S.over && !S.warned30 && S.timeLeft < 30) { S.warned30 = true; showBanner('天快亮了！还剩 30 秒', 3, 'danger'); }
+  if (!S.over && S.timeLeft < S.warnTick - 1 && S.timeLeft > 0) { S.warnTick = Math.ceil(S.timeLeft); if (S.warnTick <= 10) SFX.tick(); }
 
-  // ---- 结束判定 ----
+  // ---- 结束判定：搬完所有蛋才过关 ----
   if (!S.over) {
-    if (!S.targetHit && S.score >= L.targets[0]) {
-      S.targetHit = true; SFX.goal();
-      const more = S.eggs.some(e => e.state === 'idle' || e.state === 'carried');
-      if (more) showBanner('达到目标！回窝按 Enter 收工，或者继续搬蛋拿更多星星。', 5, 'good');
-    }
-    const left = S.eggs.some(e => e.state !== 'done');
-    if (!left && !S.hatching && !S.hatchQueue.length) {
-      if (S.endDelay == null) S.endDelay = S.mother ? 3.2 : 1.6;
+    if (S.delivered >= S.eggs.length && !S.hatching && !S.hatchQueue.length) {
+      if (S.endDelay == null) S.endDelay = 1.8;
       S.endDelay -= dt;
       if (S.endDelay <= 0) finishLevel(true);
     } else if (S.timeLeft <= 0) {
       S.timeLeft = 0;
-      finishLevel(S.score >= L.targets[0]);
+      finishLevel(false);
     }
   }
-
-  // ---- 音乐 ----
   SFX.setMode(S.anyAwake ? 'chase' : S.maxAlert >= 55 ? 'tense' : 'calm');
 }
 
 function animBot(b, dt, sp) {
   b.phase += dt * (sp > 15 ? 6 + sp / 30 : 2);
-  b.hopZ = sp > 15 ? Math.abs(Math.sin(b.phase)) * 4 : 0;
+  b.hopZ = b.hop ? b.hopZ : sp > 15 ? Math.abs(Math.sin(b.phase)) * 4 : 0;
   if (b.pop < 1) b.pop = Math.min(1, b.pop + dt * 2.5);
   b.blinkT -= dt;
   if (b.blinkT <= 0) { b.blink = 0.14; b.blinkT = rand(2, 5); }
   if (b.blink > 0) b.blink -= dt;
 }
 
-function slotOffset(i, base) {
-  let ring = 0, cap = 6, idx = i;
-  while (idx >= cap) { idx -= cap; ring++; cap = 6 + ring * 6; }
-  const r = base + ring * 25;
-  const a = idx / cap * TAU + ring * 0.5 + 0.3;
-  return [Math.cos(a) * r, Math.sin(a) * r * 0.8];
-}
-
-// ---------------- 队形：沿着队长走过的路排成纵队（像贪吃蛇）----------------
-const ROW_GAP = 19, COL_GAP = 17;
-function trailPoints(S) {
-  const Ld = S.leader, tr = S.trail;
-  const pts = [{ x: Ld.x, y: Ld.y, d: 0 }];
-  let acc = 0, px = Ld.x, py = Ld.y;
-  for (let k = tr.length - 1; k >= 0; k--) {
-    const p = tr[k], seg = hyp(p.x - px, p.y - py);
-    if (seg < 0.5) continue;
-    acc += seg; pts.push({ x: p.x, y: p.y, d: acc }); px = p.x; py = p.y;
-  }
-  return pts;
-}
-// 路上距离队长 d 的点，以及指向队长的方向 (nx, ny)
-function along(pts, d) {
-  if (pts.length < 2) return { x: pts[0].x, y: pts[0].y, nx: G.S.leader.dirX, ny: G.S.leader.dirY };
-  let lo = 1, hi = pts.length - 1;
-  if (d >= pts[hi].d) {
-    const a = pts[hi - 1], b = pts[hi], dx = a.x - b.x, dy = a.y - b.y, l = hyp(dx, dy) || 1;
-    return { x: b.x, y: b.y, nx: dx / l, ny: dy / l };
-  }
-  while (lo < hi) { const m = (lo + hi) >> 1; if (pts[m].d < d) lo = m + 1; else hi = m; }
-  const a = pts[lo - 1], b = pts[lo], t = (d - a.d) / ((b.d - a.d) || 1);
-  const dx = a.x - b.x, dy = a.y - b.y, l = hyp(dx, dy) || 1;
-  return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), nx: dx / l, ny: dy / l };
-}
-function ringsFor(n) { let rings = 0, cap = 6; while (n > 0) { n -= cap; rings++; cap += 6; } return rings; }
-
-function updateFollowers(dt, leaderSpd) {
-  const S = G.S, Ld = S.leader, tr = S.trail;
-  // 记录队长走过的路
-  const last = tr[tr.length - 1];
-  if (!last || hyp(Ld.x - last.x, Ld.y - last.y) > 6) tr.push({ x: Ld.x, y: Ld.y });
-  // 只保留够用的长度
-  let acc = 0, px = Ld.x, py = Ld.y, cutAt = 0;
-  for (let k = tr.length - 1; k >= 0; k--) {
-    acc += hyp(tr[k].x - px, tr[k].y - py); px = tr[k].x; py = tr[k].y;
-    if (acc > S.trailNeed + 80) { cutAt = k; break; }
-  }
-  if (cutAt > 0) tr.splice(0, cutAt);
-
-  const pts = trailPoints(S);
+// =============================================================
+// 队形：抬蛋的围着蛋，其余的按性格簇拥在群体中心周围
+// =============================================================
+function updateFormation(dt, leaderSpd) {
+  const S = G.S, g = S.group;
   const act = S.bots.filter(b => b.state !== 'dizzy');
-  let dBase = 30, rest = act;
-  if (S.carry) {
-    // 抬蛋小组围着蛋，优先派大力士
-    const e = S.carry, eggD = 22 + e.r;
-    const p = along(pts, eggD);
-    e.tx = p.x; e.ty = p.y;
-    const sorted = act.slice().sort((a, b) => ROLES[b.shape].power - ROLES[a.shape].power);
-    let need = e.weight - 1;
-    const crew = [];
-    for (const b of sorted) { if (need <= 0) break; crew.push(b); need -= ROLES[b.shape].power; }
-    const crewSet = new Set(crew);
-    crew.forEach((b, i) => { const [ox, oy] = slotOffset(i, e.r + 14); b.target = [e.x + ox, e.y + oy]; });
-    dBase = eggD + e.r + 14 + ringsFor(crew.length) * 25;
-    rest = act.filter(b => !crewSet.has(b));
-  }
-  const n = rest.length, cols = n < 12 ? 1 : n < 30 ? 2 : n < 50 ? 3 : 4;
-  rest.forEach((b, j) => {
-    const r = j / cols | 0, c = j % cols;
-    const p = along(pts, dBase + r * ROW_GAP);
-    const lat = (c - (cols - 1) / 2) * COL_GAP;
-    b.target = [p.x - p.ny * lat, p.y + p.nx * lat];
-  });
-  S.trailNeed = dBase + Math.ceil(n / Math.max(1, cols)) * ROW_GAP + 40;
+  const carried = S.carried;
 
-  const maxSp = Math.max(230, leaderSpd * 1.5);
+  // 1) 给每颗蛋分配抬蛋的（尽量保持原来的人，不够再找离蛋最近的）
+  for (const b of S.bots) if (b.state === 'dizzy' || (b.eggRef && !carried.includes(b.eggRef))) b.eggRef = null;
+  const pool = new Set(act);
+  for (const e of carried) {
+    let need = e.weight;
+    e.crew = [];
+    for (const b of act) if (b.eggRef === e && need > 0 && pool.has(b)) { e.crew.push(b); pool.delete(b); need -= botPower(b); }
+    while (need > 0) {
+      let best = null, bd = 1e9;
+      for (const b of pool) { const d = hyp(b.x - e.x, b.y - e.y) - (botPower(b) - 1) * 40; if (d < bd) { bd = d; best = b; } }
+      if (!best) break;
+      e.crew.push(best); pool.delete(best); best.eggRef = e; need -= botPower(best);
+    }
+  }
+  for (const b of pool) b.eggRef = null;
+
+  // 2) 蛋的位置：一颗在中心；多颗围成一圈
+  const k = carried.length, ang = g.sdir;
+  let extent = 0;
+  if (k === 1) { carried[0].tx = g.x; carried[0].ty = g.y; extent = carried[0].r + 28; }
+  else if (k > 1) {
+    const maxE = Math.max(...carried.map(e => e.r + 28));
+    const Re = maxE / Math.sin(Math.PI / k) * 0.95;
+    carried.forEach((e, i) => {
+      const a = ang + Math.PI / 2 + i * TAU / k;
+      e.tx = g.x + Math.cos(a) * Re; e.ty = g.y + Math.sin(a) * Re * 0.85;
+    });
+    extent = Re + maxE;
+  }
+  // 3) 抬蛋的围着蛋
+  for (const e of carried) {
+    const c = e.crew.length, rr = e.r + 13;
+    const cap = Math.max(4, Math.floor(TAU * rr / 21));
+    e.crew.forEach((b, i) => {
+      const ring = i < cap ? 0 : 1, n = ring ? c - cap : Math.min(c, cap), j = ring ? i - cap : i;
+      const a = ang + Math.PI + j / n * TAU + ring * 0.3;
+      const r = rr + ring * 20;
+      b.target = [e.x + Math.cos(a) * r, e.y + Math.sin(a) * r * 0.85];
+    });
+  }
+  // 4) 其余的按性格站位
+  const free = act.filter(b => !b.eggRef);
+  const sig = free.map(b => b.data.id).join(',') + '|' + Math.round(extent / 12);
+  if (sig !== S.slotSig || S.t - S.slotT > 0.8) { assignSlots(free, extent); S.slotSig = sig; S.slotT = S.t; }
+  for (const b of free) {
+    if (!b.slot) b.slot = { r: 20, a: 0 };
+    let r = b.slot.r, a = b.slot.a;
+    if (b.data.personality === 'curious') { r += Math.sin(S.t * 0.9 + b.ph) * 12; a += Math.sin(S.t * 0.55 + b.ph) * 0.35; }
+    const aa = ang + a;
+    b.target = [g.x + Math.cos(aa) * r, g.y + Math.sin(aa) * r * 0.85];
+  }
+
+  // 5) 移动
   for (const b of act) {
     if (b.invuln > 0) b.invuln -= dt;
     const tx = b.target[0], ty = b.target[1];
@@ -564,17 +543,18 @@ function updateFollowers(dt, leaderSpd) {
       const h = b.hop; h.t += dt / h.dur;
       const t = Math.min(1, h.t);
       b.x = lerp(h.fx, tx, t); b.y = lerp(h.fy, ty, t); b.hopZ = Math.sin(t * Math.PI) * 70;
-      if (t >= 1) { b.hop = null; b.farT = 0; collide(b, 13); }
+      if (t >= 1) { b.hop = null; b.farT = 0; b.hopZ = 0; collide(b, 13); }
       continue;
     }
     if (dt <= 0) continue;
+    const pers = b.data.personality;
+    const maxSp = Math.max(230, leaderSpd * 1.5) * (pers === 'sleepy' ? 0.8 : pers === 'eager' ? 1.12 : 1);
     const dx = tx - b.x, dy = ty - b.y, d = hyp(dx, dy);
-    const want = Math.min(maxSp, d * 6);
+    const want = Math.min(maxSp, d * (pers === 'sleepy' ? 4 : 6));
     const vx = d > 0.5 ? dx / d * want : 0, vy = d > 0.5 ? dy / d * want : 0;
-    const k = Math.min(1, dt * 10);
-    b.vx += (vx - b.vx) * k; b.vy += (vy - b.vy) * k;
+    const kk = Math.min(1, dt * 10);
+    b.vx += (vx - b.vx) * kk; b.vy += (vy - b.vy) * kk;
     b.x += b.vx * dt; b.y += b.vy * dt;
-    // 分离（只推开很近的，队伍才挤得紧）
     for (const o of act) {
       if (o === b) continue;
       const ex = b.x - o.x, ey = b.y - o.y;
@@ -582,21 +562,63 @@ function updateFollowers(dt, leaderSpd) {
       const ed = hyp(ex, ey);
       if (ed < 18 && ed > 0.01) { const p = (18 - ed) * 0.5; b.x += ex / ed * p; b.y += ey / ed * p; }
     }
-    const lx = b.x - Ld.x, ly = b.y - Ld.y, ld = hyp(lx, ly);
-    if (ld < 22 && ld > 0.01) { const p = 22 - ld; b.x += lx / ld * p; b.y += ly / ld * p; }
     collide(b, 13);
     const sp = hyp(b.vx, b.vy);
+    // 看的方向：走路看前面；好奇的停下来会东张西望
+    b.glanceT -= dt;
     if (sp > 20) { b.lookX = b.vx / sp; b.lookY = b.vy / sp; }
+    else if (b.glanceT <= 0) {
+      b.glanceT = pers === 'curious' ? rand(0.6, 1.6) : rand(2, 4);
+      const a = Math.random() * TAU; b.lookX = Math.cos(a); b.lookY = Math.sin(a) * 0.6;
+    }
     animBot(b, dt, sp);
-    // 卡住离队太远就蹦回去
-    if (d > 240) { b.farT += dt; if (b.farT > 1.0) b.hop = { fx: b.x, fy: b.y, t: 0, dur: clamp(d / 600, 0.45, 1.1) }; }
+    if (d > 220) { b.farT += dt; if (b.farT > 1.0) b.hop = { fx: b.x, fy: b.y, t: 0, dur: clamp(d / 600, 0.45, 1.1) }; }
     else b.farT = 0;
   }
 }
 
-// ---------------- 蛋 ----------------
-function updateEggs(dt, power, sneaking) {
-  const S = G.S, Ld = S.leader, L = S.L;
+// 性格站位：胆小挤中间，急性子在前，慢吞吞在后，好奇在外圈
+function assignSlots(free, extent) {
+  const n = free.length;
+  if (!n) return;
+  const rmin = extent > 0 ? extent + 6 : 0, A = 420, M = n * 2 + 6;
+  const slots = [];
+  for (let i = 0; i < M; i++) slots.push({ r: Math.sqrt(rmin * rmin + (i + 0.5) * A / Math.PI), a: i * 2.39996, used: false });
+  const prio = { eager: 0, sleepy: 1, timid: 2, curious: 3 };
+  const score = (b, s) => {
+    const c = Math.cos(s.a);
+    switch (b.data.personality) {
+      case 'timid': return -s.r;
+      case 'curious': return s.r;
+      case 'eager': return c * 30 - s.r * 0.15;
+      default: return -c * 30 - s.r * 0.15;
+    }
+  };
+  const order = free.slice().sort((p, q) => prio[p.data.personality] - prio[q.data.personality]);
+  for (const b of order) {
+    let best = null, bs = -1e9;
+    for (const s of slots) {
+      if (s.used) continue;
+      let v = score(b, s);
+      if (b.slot) v -= 0.04 * hyp(Math.cos(s.a) * s.r - Math.cos(b.slot.a) * b.slot.r, Math.sin(s.a) * s.r - Math.sin(b.slot.a) * b.slot.r);
+      if (v > bs) { bs = v; best = s; }
+    }
+    best.used = true;
+    b.slot = { r: best.r, a: best.a };
+  }
+}
+
+// =============================================================
+// 蛋：碰到就抬，回窝就放；力气够可以一趟搬好几颗
+// =============================================================
+function updateEggs(dt, st) {
+  const S = G.S, g = S.group, L = S.L;
+  // 力气不够就掉蛋（最后捡的先掉）
+  while (S.carried.length && carriedWeight() > st.power) {
+    const e = S.carried[S.carried.length - 1];
+    dropEgg(e, true);
+    showBanner(`力气不够了，${e.name}掉了！`, 2.2, 'danger');
+  }
   for (const e of S.eggs) {
     if (e.warnT > 0) e.warnT -= dt;
     if (e.state === 'idle') {
@@ -606,34 +628,46 @@ function updateEggs(dt, power, sneaking) {
         e.x += e.vx * dt; e.y += e.vy * dt; e.vx *= Math.pow(0.03, dt); e.vy *= Math.pow(0.03, dt);
         collide(e, e.r * 0.8);
       }
-      if (!S.carry && Ld.stun <= 0 && !S.over && hyp(Ld.x - e.x, Ld.y - e.y) < e.r + 24) {
-        if (power >= e.weight) {
-          e.state = 'carried'; S.carry = e; e.tx = e.ty = null;
-          SFX.pickup();
-          if (e.type === 'mother') motherEnrage();
-          else hint('carry', `搬起了${e.name}！蛋越重越吵——踮脚把它送回窝里。力气比蛋重越多，搬得越快。`, 4);
-        } else if (e.warnT <= 0) {
-          e.warnT = 2.2; e.wobble = 1; SFX.deny();
-          showBanner(`${e.name}需要 ${e.weight} 点力气才搬得动（你现在 ${power}）。先去偷小一点的蛋壮大军团！`, 3);
-        }
+      if (S.over || e.cool > 0) { if (e.cool > 0) e.cool -= dt; continue; }
+      let touch = hyp(g.x - e.x, g.y - e.y) < e.r + 30;
+      if (!touch) for (const b of S.bots) if (b.state !== 'dizzy' && Math.abs(b.x - e.x) < e.r + 18 && hyp(b.x - e.x, b.y - e.y) < e.r + 16) { touch = true; break; }
+      if (!touch) continue;
+      const spare = st.power - carriedWeight();
+      if (spare >= e.weight) pickUp(e);
+      else if (e.warnT <= 0) {
+        e.warnT = 2.6; e.wobble = 1; SFX.deny();
+        if (S.carried.length) showBanner(`再抬${e.name}力气不够了（要 ${e.weight}，只剩 ${spare}）。先送一趟回窝吧！`, 3);
+        else showBanner(`${e.name}要 ${e.weight} 点力气才抬得动（你们现在 ${st.power}）。`, 3);
       }
     } else if (e.state === 'carried') {
-      const tx = e.tx != null ? e.tx : Ld.x - Ld.dirX * 30, ty = e.ty != null ? e.ty : Ld.y - Ld.dirY * 22;
-      const k = Math.min(1, dt * 10);
-      e.x += (tx - e.x) * k; e.y += (ty - e.y) * k;
+      const kk = Math.min(1, dt * 8);
+      e.x += (e.tx - e.x) * kk; e.y += (e.ty - e.y) * kk;
       e.lift = Math.min(12, e.lift + dt * 60);
-      const sp = hyp(Ld.vx, Ld.vy);
-      e.wobble = Math.sin(S.t * (sneaking ? 6 : 12)) * Math.min(1, sp / 100) * 0.6;
-      if (power < e.weight) hint('heavy', '力气不够，搬得好吃力！碰一下晕倒的伙伴把它救回来。', 3.5);
-      if (hyp(e.x - L.nest.x, e.y - L.nest.y) < L.nest.r - 12) deliverEgg(e);
+      e.wobble = Math.sin(S.t * (g.mode === 'sneak' ? 6 : 12) + e.homeX) * Math.min(1, g.speed / 100) * 0.6;
+      if (hyp(e.x - L.nest.x, e.y - L.nest.y) < L.nest.r - 10) deliverEgg(e);
     }
   }
 }
 
-function dropEgg(toss) {
-  const S = G.S, e = S.carry;
-  if (!e) return;
-  e.state = 'idle'; S.carry = null;
+function pickUp(e) {
+  const S = G.S;
+  e.state = 'carried';
+  S.carried.push(e);
+  SFX.pickup();
+  if (e.type === 'mother') { motherEnrage(); return; }
+  if (S.carried.length === 1) hint('carry', `大家把${e.name}抬起来了！走回窝里就会自动放下。蛋越重越吵，力气比蛋重越多走得越快。`, 4.5);
+  else {
+    hint('multi', `一趟抬了 ${S.carried.length} 颗蛋！蛋越多越重、越吵。力气不够时，最后捡的那颗会先掉。`, 4.5);
+    floatText(e.x, e.y - 60, `一趟 ${S.carried.length} 颗！`, '#ffe28a');
+  }
+}
+
+function dropEgg(e, toss) {
+  const S = G.S;
+  const i = S.carried.indexOf(e);
+  if (i < 0) return;
+  S.carried.splice(i, 1);
+  e.state = 'idle'; e.cool = 1.2;
   if (toss) { e.vx = rand(-120, 120); e.vy = rand(-120, 120); }
   e.wobble = 1;
   SFX.drop();
@@ -649,14 +683,14 @@ function dropEgg(toss) {
 
 function deliverEgg(e) {
   const S = G.S;
-  S.carry = null;
+  const i = S.carried.indexOf(e);
+  if (i >= 0) S.carried.splice(i, 1);
   e.state = 'hatching';
-  S.score += e.pts;
-  floatText(e.x, e.y - 50, `+${e.pts} 分`, '#ffe28a');
+  S.delivered++;
+  floatText(e.x, e.y - 50, `${e.name}送到！ ${S.delivered}/${S.eggs.length}`, '#ffe28a');
   SFX.pop();
   S.hatchQueue.push(e);
-  // 窝是安全区：追来的龙失去兴趣
-  for (const d of S.dragons) if (d.mode === 'awake' && !(d.type === 'mother')) d.awakeT = Math.min(d.awakeT, 1.5);
+  for (const d of S.dragons) if (d.mode === 'awake' && d.type !== 'mother') d.awakeT = Math.min(d.awakeT, 1.5);
   if (e.type === 'mother' && S.mother) {
     const m = S.mother;
     m.mode = 'return'; m.attack = null; m.enraged = false; m.homeX = m.origX; m.homeY = m.origY;
@@ -666,71 +700,93 @@ function deliverEgg(e) {
 function updateHatching(dt) {
   const S = G.S, L = S.L;
   for (const e of S.hatchQueue) { if (e === (S.hatching && S.hatching.egg)) continue; e.x = lerp(e.x, L.nest.x + 40, dt * 3); e.y = lerp(e.y, L.nest.y - 30, dt * 3); }
-  if (!S.hatching && S.hatchQueue.length) {
-    const egg = S.hatchQueue.shift();
-    S.hatching = { egg, t: 0, cracked: false, spawned: false };
-  }
+  if (!S.hatching && S.hatchQueue.length) S.hatching = { egg: S.hatchQueue.shift(), t: 0, cracked: false, spawned: false };
   const h = S.hatching;
   if (!h) return;
   const e = h.egg;
   h.t += dt;
   e.x = lerp(e.x, L.nest.x, Math.min(1, dt * 6)); e.y = lerp(e.y, L.nest.y - 6, Math.min(1, dt * 6));
   e.wobble = Math.sin(h.t * 30) * Math.min(1, h.t * 1.4) * 0.5;
-  const big = e.type === 'mother';
+  const leg = e.rarity === 'legendary';
   if (h.t > 0.85 && !h.cracked) {
-    h.cracked = true; S.shake = big ? 14 : 6;
+    h.cracked = true; S.shake = leg ? 12 : 6;
     SFX.crack(); SFX.fanfare();
-    spawnStars(e.x, e.y - 20, big ? 90 : e.type === 'dragon' ? 50 : 26);
+    spawnStars(e.x, e.y - 20, leg ? 70 : e.rarity === 'rare' ? 40 : 24, leg ? ['#ffd84a', '#ffe9a8', '#ffb347', '#fff'] : null);
     for (let i = 0; i < 8; i++) addParticle({ type: 'shell', x: e.x, y: e.y - 20, vx: rand(-160, 160), vy: rand(-260, -80), g: 600, life: 1.2, max: 1.2, size: rand(6, 12), color: e.type === 'small' ? '#d6dde2' : '#e9c45a', rot: Math.random() * TAU, vr: rand(-10, 10) });
   }
   if (h.t > 0.95 && !h.spawned) {
     h.spawned = true;
     e.state = 'done';
-    if (big) {
-      S.baby = { x: e.x, y: e.y, t: 0 };
-      showBanner('小龙破壳啦！它把你们的小队当成了家人。', 6, 'good');
-    } else {
-      const roles = e.hatch, n = roles.length;
-      roles.forEach((shape, r) => {
-        const nb = makeBot(e.x + (r - (n - 1) / 2) * 26, e.y + 10, shape, S.nextSkin++);
-        nb.pop = 0.1;
-        S.bots.push(nb);
-      });
-      const st = refreshStats();
-      // 新的消音师会带来摇篮曲次数
-      const lulAll = armyStats(['round', ...S.bots.map(b => b.shape)]).lullaby;
-      if (lulAll > S.lullabyMax) { S.lullabyUses += lulAll - S.lullabyMax; S.lullabyMax = lulAll; }
-      S.shields = Math.max(S.shields, st.shields);
-      floatText(e.x, e.y - 70, `+${n} 伙伴！`, '#9ff0c0');
-      // 第一次孵出某个职业时介绍它
-      const intro = {
-        square: '新职业：大力士！力气 2，一个顶两个——搬重蛋、推石门都靠它。',
-        droplet: '新职业：消音师！全队脚步更轻；每 2 个消音师给 1 次摇篮曲（按 Q）。',
-        hexagon: '新职业：盾卫！每个盾卫提供 1 层护盾，替全队挡一次龙火，回窝补满。',
-      };
-      const newRole = roles.find(s => intro[s] && !G.seenHints.has('role_' + s));
-      if (newRole) hint('role_' + newRole, intro[newRole], 6);
-      else if (!G.seenHints.has('hatch')) hint('hatch', `孵出新伙伴！军团 ${st.count} 个 · 力气 ${st.power}。孵出的伙伴会一直跟着你到下一关。`, 5);
-      else if (S.eggs.some(x => x.state !== 'done')) {
-        const names = [...new Set(roles)].map(s => ROLES[s].name).join('、');
-        showBanner(`孵出 ${names}！军团 ${st.count} 个 · 力气 ${st.power}`, 2.4, 'good');
-      }
-    }
+    const used = new Set(S.bots.map(b => b.data.name));
+    const data = makeRobotData(e.rarity, G.run, used);
+    const nb = makeBot(data, e.x, e.y + 10);
+    nb.pop = 0.1;
+    S.bots.push(nb);
+    const R = RARITY[data.rarity], P = PERSONALITIES[data.personality];
+    floatText(e.x, e.y - 70, `「${data.name}」`, data.rarity === 'legendary' ? '#ffd84a' : data.rarity === 'rare' ? '#bcd7f2' : '#9ff0c0');
+    const msg = data.rarity === 'legendary'
+      ? `传奇机器人「${data.name}」戴着皇冠出生了！性格${P.name}，能装 ${R.slots} 个零件。`
+      : `新伙伴「${data.name}」破壳！${R.name} · 性格${P.name} · 能装 ${R.slots} 个零件。`;
+    showBanner(msg, 3.2, 'good');
   }
   if (h.t > 2.1) S.hatching = null;
 }
 
-// ---------------- 龙 ----------------
+// ---------------- 石门 ----------------
+function updateGates(dt, power) {
+  const S = G.S, g = S.group;
+  for (const gt of S.gates) {
+    if (gt.open) continue;
+    if (gt.warnT > 0) gt.warnT -= dt;
+    const [x, y, w, h] = gt.rect;
+    const cx = clamp(g.x, x, x + w), cy = clamp(g.y, y, y + h);
+    let touching = hyp(g.x - cx, g.y - cy) < 34;
+    if (!touching) for (const b of S.bots) if (b.state !== 'dizzy' && hyp(b.x - clamp(b.x, x, x + w), b.y - clamp(b.y, y, y + h)) < 18) { touching = true; break; }
+    touching = touching && !S.over;
+    if (touching && power >= gt.power) {
+      gt.prog += dt / 1.3;
+      if (Math.random() < 0.35) spawnDust(cx + rand(-20, 20), cy + rand(-10, 10), 1, 'rgba(150,140,130,0.6)');
+      if (gt.prog >= 1) openGate(gt);
+    } else {
+      gt.prog = Math.max(0, gt.prog - dt * 0.8);
+      if (touching && gt.warnT <= 0) {
+        gt.warnT = 2.5; SFX.deny();
+        showBanner(`这扇石门要 ${gt.power} 点力气（你们现在 ${power}）。晕倒的伙伴不算力气哦。`, 3.2);
+      }
+    }
+    if (hyp(g.x - (x + w / 2), g.y - (y + h / 2)) < 280) hint('gate', `石门！大家的力气加起来到 ${gt.power} 就能推开——走过去顶住它。推门会有点吵。`, 5);
+  }
+}
+function openGate(gt) {
+  const S = G.S;
+  gt.open = true;
+  const [x, y, w, h] = gt.rect, cx = x + w / 2, cy = y + h / 2;
+  S.shake = Math.max(S.shake, 12);
+  SFX.gate();
+  noiseBurst(cx, cy, 28, 650);
+  spawnDust(cx, cy, 26, 'rgba(150,140,130,0.7)');
+  gt.rubble = [];
+  const r = seeded(Math.round(cx + cy));
+  for (let k = 0; k < 9; k++) gt.rubble.push({ x: x + r() * w, y: y + r() * h, s: 6 + r() * 10, rot: r() * TAU });
+  floatText(cx, cy - 30, '轰隆！', '#f6ead0');
+  showBanner('大家一起推开了石门！', 2.5, 'good');
+}
+
+// =============================================================
+// 龙
+// =============================================================
 function mouthPos(d) {
   const k = d.scale * 600 / 657;
   return { x: d.x + (d.facing === -1 ? -153 : 153) * k, y: d.y - 46 * k };
 }
 
-function wakeDragon(d, quiet) {
-  const S = G.S, Ld = S.leader;
+// scripted = 剧情里必然醒（龙母的蛋被搬走），不算「吵醒龙」
+function wakeDragon(d, quiet, scripted) {
+  const S = G.S, g = S.group;
   if (d.mode === 'awake') return;
   d.mode = 'awake'; d.alert = 100; d.awakeT = 7.5; d.roarT = 1.0; d.attack = null; d.fireCD = 0.6;
-  d.lastX = Ld.x; d.lastY = Ld.y; d.facing = Ld.x > d.x ? 1 : -1;
+  d.lastX = g.x; d.lastY = g.y; d.facing = g.x > d.x ? 1 : -1;
+  if (!scripted) { S.wakes++; if (!S.over) floatText(d.x, d.y - 120, `龙醒了（第 ${S.wakes} 次）`, '#ff9a9a'); }
   S.shake = Math.max(S.shake, 12);
   SFX.roar();
   spawnDust(d.x, d.y + 40, 14, 'rgba(120,100,90,0.6)');
@@ -740,11 +796,10 @@ function wakeDragon(d, quiet) {
     if (dd < 1000) o.alert = Math.min(99, o.alert + 35 * (1 - dd / 1400));
   }
   if (!quiet) {
-    const lul = S.lullabyUses > 0 ? '（按 Q 放摇篮曲！）' : '';
     if (!G.seenHints.has('wake')) {
       G.seenHints.add('wake');
-      showBanner('龙醒了！快逃回窝里——龙不敢进窝。搬着蛋跑不快，必要时按 E 扔下蛋。' + lul, 6, 'danger');
-    } else showBanner('龙醒了！' + lul, 2.5, 'danger');
+      showBanner('龙醒了！快逃回窝里——龙不敢进窝。躲进蘑菇丛它也看不见你们。', 6, 'danger');
+    } else showBanner('龙醒了！', 2.2, 'danger');
   }
 }
 
@@ -753,45 +808,31 @@ function motherEnrage() {
   if (!m) return;
   m.enraged = true;
   if (m.origX == null) { m.origX = m.homeX; m.origY = m.homeY; }
-  if (m.mode !== 'awake') wakeDragon(m, true);
+  if (m.mode !== 'awake') wakeDragon(m, true, true);
   m.roarT = 1.4; m.awakeT = 99;
-  showBanner('龙母醒了！！把蛋搬回窝！她舍不得喷火，但会拍地——看到红圈就冲刺（空格）躲开！', 6, 'danger');
-}
-
-function hitLeader(srcX, srcY, dropIt) {
-  const S = G.S, Ld = S.leader;
-  if (Ld.invuln > 0) return false;
-  Ld.stun = 0.9; Ld.invuln = 2.0; S.hitsTaken++;
-  const dx = Ld.x - srcX, dy = Ld.y - srcY, d = hyp(dx, dy) || 1;
-  Ld.vx = dx / d * 280; Ld.vy = dy / d * 280;
-  if (dropIt && S.carry) dropEgg(true);
-  S.shake = Math.max(S.shake, 10);
-  SFX.knock();
-  for (let i = 0; i < 5; i++) addParticle({ type: 'star', x: Ld.x, y: Ld.y - 30, vx: rand(-80, 80), vy: rand(-120, -40), g: 200, life: 0.7, max: 0.7, size: 6, color: '#ffd84a', rot: 0, vr: 6 });
-  return true;
+  showBanner('龙母醒了！！把蛋搬回窝！她会拍离她最近的机器人——看到红圈就点远处冲刺躲开！', 6, 'danger');
 }
 
 function knockOut(b, srcX, srcY) {
   const S = G.S;
   if (b.state === 'dizzy' || b.invuln > 0) return false;
-  b.state = 'dizzy'; b.dizzyT = 0; b.hop = null;
+  b.state = 'dizzy'; b.dizzyT = 0; b.hop = null; b.eggRef = null;
   const dx = b.x - srcX, dy = b.y - srcY, d = hyp(dx, dy) || 1;
   b.vx = dx / d * 240; b.vy = dy / d * 240;
   S.knockedTotal++;
   SFX.knock();
-  hint('dizzy', '伙伴被打晕了！走过去碰一下就能马上救回来，不管它的话 8 秒后才会自己醒。', 4.5);
+  hint('dizzy', '有伙伴被打晕了！让大家走过去碰一下就能马上救回来，不管它的话 8 秒后自己醒。晕倒的不算力气。', 5);
   return true;
 }
 
-// 盾卫的护盾：挡掉一整次攻击
+// 护盾：挡掉一整次攻击
 function tryShield() {
-  const S = G.S, Ld = S.leader;
+  const S = G.S, g = S.group;
   if (S.shields <= 0) return false;
   S.shields--; S.shieldFx = 0.7;
-  Ld.invuln = Math.max(Ld.invuln, 1.2);
   SFX.shield();
-  floatText(Ld.x, Ld.y - 56, S.shields > 0 ? `护盾挡住了！还剩 ${S.shields}` : '护盾挡住了！护盾用完了', '#9fd3ff');
-  hint('shield', '盾卫的护盾挡住了这一击！回窝会把护盾补满。', 4);
+  floatText(g.x, g.y - 70, S.shields > 0 ? `护盾挡住了！还剩 ${S.shields}` : '护盾挡住了！护盾用完了', '#9fd3ff');
+  hint('shield', '护盾挡住了这一击！回窝会把护盾补满。', 4);
   return true;
 }
 
@@ -803,22 +844,26 @@ function inCone(px, py, ox, oy, ang, len, half) {
   while (da < -Math.PI) da += TAU;
   return Math.abs(da) < half + 14 / d;
 }
+function nearestBot(x, y) {
+  let best = null, bd = 1e9;
+  for (const b of G.S.bots) { if (b.state === 'dizzy') continue; const d = hyp(b.x - x, b.y - y); if (d < bd) { bd = d; best = b; } }
+  return { b: best, d: bd };
+}
 
 function updateDragons(dt) {
-  const S = G.S, Ld = S.leader, L = S.L;
+  const S = G.S, g = S.group, L = S.L;
   let maxA = 0, anyAwake = false;
-  const motherCarry = S.carry && S.carry.type === 'mother';
+  const motherCarry = S.carried.some(e => e.type === 'mother');
   for (const d of S.dragons) {
     d.zzzT -= dt;
     if (d.drowsy > 0) d.drowsy -= dt;
-    const dl = hyp(d.x - Ld.x, d.y - Ld.y);
+    const dl = hyp(d.x - g.x, d.y - g.y);
 
     if (d.mode === 'sleep') {
       if (d.cycle) { d.cyc += dt; d.light = (d.cyc % 7) > 4.6; } else d.light = false;
       const r0 = 140 + 120 * d.scale;
       const f = dl < r0 ? 1 : dl > d.hearR ? 0 : Math.pow(1 - (dl - r0) / (d.hearR - r0), 1.2);
       const sm = d.cycle ? (d.light ? 1.6 : 0.5) : 1;
-      // 龙母追击时，她的吼声盖过了脚步声
       const masked = motherCarry && S.mother && S.mother.mode === 'awake' && d !== S.mother ? 0.5 : 1;
       const gain = S.over ? 0 : S.emission * f * sm * d.hear * masked;
       d.heard = gain;
@@ -835,16 +880,16 @@ function updateDragons(dt) {
       }
     } else if (d.mode === 'awake') {
       anyAwake = true;
-      if (d.roarT > 0) { d.roarT -= dt; d.facing = Ld.x > d.x ? 1 : -1; d.moving = false; }
+      if (d.roarT > 0) { d.roarT -= dt; d.facing = g.x > d.x ? 1 : -1; d.moving = false; }
       else {
         const enr = d.type === 'mother' && d.enraged && motherCarry;
         const visible = !S.inNest && dl < 780 && !(S.hidden && dl > 130);
         d.visible = visible;
-        if (visible) { d.lastX = Ld.x; d.lastY = Ld.y; d.awakeT = Math.max(d.awakeT, enr ? 99 : 3.2); }
-        if (visible && enr) {
-          // 龙母追最近的伙伴（尾巴）
-          let td = dl;
-          for (const b of S.bots) { if (b.state === 'dizzy') continue; const bd = hyp(b.x - d.x, b.y - d.y); if (bd < td) { td = bd; d.lastX = b.x; d.lastY = b.y; } }
+        const nb = nearestBot(d.x, d.y);
+        if (visible) {
+          d.awakeT = Math.max(d.awakeT, enr ? 99 : 3.2);
+          // 追离它最近的机器人
+          if (nb.b) { d.lastX = nb.b.x; d.lastY = nb.b.y; } else { d.lastX = g.x; d.lastY = g.y; }
         }
         if (!enr && d.awakeT > 50) d.awakeT = 4;
         d.awakeT -= dt;
@@ -852,43 +897,37 @@ function updateDragons(dt) {
 
         if (d.attack) updateAttack(d, dt);
         else {
-          // 移动
-          const spd = (enr ? 110 : d.speed) * (d.drowsy > 0 ? 0.4 : 1);
+          const spd = (enr ? 145 : d.speed) * (d.drowsy > 0 ? 0.4 : 1);
           const dx = d.lastX - d.x, dy = d.lastY - d.y, dd = hyp(dx, dy);
           const stop = visible ? (enr ? 70 : 110) : 24;
           d.moving = dd > stop;
           if (d.moving) { d.x += dx / dd * spd * dt; d.y += dy / dd * spd * dt; d.facing = dx > 0 ? 1 : -1; }
-          else if (!visible) { // 嗅一嗅
-            d.lastX = clamp(d.x + rand(-160, 160), 100, L.w - 100); d.lastY = clamp(d.y + rand(-120, 120), 100, L.h - 100);
-          }
-          // 开始攻击
-          if (visible && d.fireCD <= 0) {
+          else if (!visible) { d.lastX = clamp(d.x + rand(-160, 160), 100, L.w - 100); d.lastY = clamp(d.y + rand(-120, 120), 100, L.h - 100); }
+          if (visible && d.fireCD <= 0 && nb.b) {
             if (enr) {
-              // 龙母拍的是离她最近的那个——通常是队伍的尾巴
-              let tgt = Ld, td = dl;
-              for (const b of S.bots) { if (b.state === 'dizzy') continue; const bd = hyp(b.x - d.x, b.y - d.y); if (bd < td) { td = bd; tgt = b; } }
-              if (td < 250) {
-                const a = Math.atan2(tgt.y - d.y, tgt.x - d.x), reach = Math.min(td, tgt === Ld ? 175 : 225);
+              if (nb.d < 250) {
+                // 预判：拍在大家要走到的地方
+                const px = nb.b.x + g.vx * 0.55, py = nb.b.y + g.vy * 0.55;
+                const a = Math.atan2(py - d.y, px - d.x), reach = Math.min(hyp(px - d.x, py - d.y), 260);
                 d.attack = { kind: 'swipe', t: 0, x: d.x + Math.cos(a) * reach, y: d.y + Math.sin(a) * reach, r: 108 };
-                d.facing = tgt.x > d.x ? 1 : -1; SFX.windup();
-                if (tgt !== Ld) hint('tail', '龙母在拍队伍的尾巴！军团越长尾巴越危险——被拍晕的伙伴 8 秒后会自己跳回来。', 4.5);
+                d.facing = nb.b.x > d.x ? 1 : -1; SFX.windup();
               }
-            } else if (dl < d.fireRange) {
-              d.facing = Ld.x > d.x ? 1 : -1;
+            } else if (nb.d < d.fireRange) {
+              d.facing = nb.b.x > d.x ? 1 : -1;
               const m = mouthPos(d);
-              d.attack = { kind: 'fire', t: 0, ang: Math.atan2(Ld.y - m.y, Ld.x - m.x), fired: false };
+              d.attack = { kind: 'fire', t: 0, ang: Math.atan2(g.y - m.y, g.x - m.x), fired: false };
               SFX.windup();
             }
           }
-          // 身体碰撞
-          if (dl < d.bodyR * 0.55 + 16 && Ld.invuln <= 0) {
-            if (tryShield()) {
-              const dx2 = Ld.x - d.x, dy2 = Ld.y - d.y, dd2 = hyp(dx2, dy2) || 1;
-              Ld.vx = dx2 / dd2 * 300; Ld.vy = dy2 / dd2 * 300;
-            } else if (hitLeader(d.x, d.y, !enr)) {
-              let n = 0;
-              for (const b of [...S.bots].sort((p, q) => hyp(p.x - d.x, p.y - d.y) - hyp(q.x - d.x, q.y - d.y))) { if (n >= 1) break; if (knockOut(b, d.x, d.y)) n++; }
+          // 撞上龙的身体
+          if (S.contactCD <= 0 && nb.b && nb.d < d.bodyR * 0.55 + 14) {
+            S.contactCD = 1.6;
+            if (!tryShield()) {
+              const near = S.bots.filter(b => b.state !== 'dizzy').sort((p, q) => hyp(p.x - d.x, p.y - d.y) - hyp(q.x - d.x, q.y - d.y)).slice(0, 2);
+              near.forEach(b => knockOut(b, d.x, d.y));
             }
+            const ex = g.x - d.x, ey = g.y - d.y, ed = hyp(ex, ey) || 1;
+            g.vx = ex / ed * 280; g.vy = ey / ed * 280;
           }
         }
         if (d.awakeT <= 0 && !d.attack) {
@@ -902,7 +941,6 @@ function updateDragons(dt) {
       d.x = clamp(d.x, 60, L.w - 60); d.y = clamp(d.y, 60, L.h - 60);
     } else if (d.mode === 'return') {
       d.attack = null;
-      // 龙母会去守着掉在地上的蛋
       if (d.type === 'mother' && d.broodTarget && d.broodTarget.state === 'idle') {
         const e = d.broodTarget;
         d.homeX = clamp(e.x + 150, 200, L.w - 200); d.homeY = clamp(e.y - 110, 200, L.h - 200);
@@ -914,8 +952,7 @@ function updateDragons(dt) {
         d.mode = 'sleep'; d.alert = d.type === 'mother' ? 60 : 40; d.facing = -1; d.moving = false; d.broodTarget = null;
         d.cue55 = d.alert >= 55; d.cue80 = false;
       }
-      // 回去的路上又被吵到
-      if (d.type === 'mother' && motherCarry) { wakeDragon(d, true); d.roarT = 0.3; d.awakeT = 99; d.enraged = true; }
+      if (d.type === 'mother' && motherCarry) { wakeDragon(d, true, true); d.roarT = 0.3; d.awakeT = 99; d.enraged = true; }
     }
     d.bob += dt * (d.moving ? 9 : 2);
     if (d.mode !== 'sleep') maxA = 100;
@@ -925,33 +962,29 @@ function updateDragons(dt) {
 }
 
 function updateAttack(d, dt) {
-  const S = G.S, Ld = S.leader, a = d.attack;
+  const S = G.S, g = S.group, a = d.attack;
   a.t += dt;
   d.moving = false;
   if (a.kind === 'fire') {
     if (a.t < 0.65) {
-      // 瞄准（慢慢转向，可以侧身躲开）
       const m = mouthPos(d);
-      const want = Math.atan2(Ld.y - m.y, Ld.x - m.x);
+      const want = Math.atan2(g.y - m.y, g.x - m.x);
       let da = want - a.ang;
       while (da > Math.PI) da -= TAU; while (da < -Math.PI) da += TAU;
       a.ang += clamp(da, -0.9 * dt, 0.9 * dt);
       if (Math.random() < 0.5) addParticle({ type: 'spark', x: m.x + rand(-6, 6), y: m.y + rand(-6, 6), vx: rand(-20, 20), vy: rand(-40, -10), g: 0, life: 0.4, max: 0.4, size: rand(2, 4), color: '#ffb347' });
     } else if (a.t < 1.4) {
       if (!a.fired) { a.fired = true; SFX.fire(); S.shake = Math.max(S.shake, 5); }
-      const m = mouthPos(d);
-      const len = d.fireRange, half = 0.34;
+      const m = mouthPos(d), len = d.fireRange, half = 0.34;
       for (let i = 0; i < 3; i++) {
         const aa = a.ang + rand(-half, half) * 0.8, s = rand(260, 420);
         addParticle({ type: 'fire', x: m.x, y: m.y, vx: Math.cos(aa) * s, vy: Math.sin(aa) * s, g: -20, life: len / s, max: len / s, size: rand(10, 20), color: Math.random() < 0.5 ? '#ff8c3a' : '#ffd166' });
       }
-      const leaderIn = Ld.invuln <= 0 && inCone(Ld.x, Ld.y, m.x, m.y, a.ang, len, half);
       const botsIn = S.bots.filter(b => b.state !== 'dizzy' && b.invuln <= 0 && inCone(b.x, b.y, m.x, m.y, a.ang, len, half));
-      if (!a.blocked && (leaderIn || botsIn.length) && !a.shieldTried) { a.shieldTried = true; a.blocked = tryShield(); }
+      if (!a.blocked && botsIn.length && !a.shieldTried) { a.shieldTried = true; a.blocked = tryShield(); }
       if (a.blocked) {
-        if (Math.random() < 0.5) addParticle({ type: 'spark', x: Ld.x + rand(-30, 30), y: Ld.y - 20 + rand(-20, 20), vx: rand(-60, 60), vy: rand(-60, 0), g: 0, life: 0.4, max: 0.4, size: 4, color: '#9fd3ff' });
+        if (Math.random() < 0.5) addParticle({ type: 'spark', x: g.x + rand(-40, 40), y: g.y - 20 + rand(-20, 20), vx: rand(-60, 60), vy: rand(-60, 0), g: 0, life: 0.4, max: 0.4, size: 4, color: '#9fd3ff' });
       } else {
-        if (leaderIn) hitLeader(m.x, m.y, true);
         a.ko = a.ko || 0;
         for (const b of botsIn) if (a.ko < 3 && knockOut(b, m.x, m.y)) a.ko++;
       }
@@ -961,29 +994,23 @@ function updateAttack(d, dt) {
       a.done = true;
       SFX.swipe(); S.shake = Math.max(S.shake, 12);
       spawnDust(a.x, a.y, 16, 'rgba(160,130,110,0.7)');
-      const leaderIn = Ld.invuln <= 0 && hyp(Ld.x - a.x, Ld.y - a.y) < a.r;
-      const hit = S.bots.filter(b => b.state !== 'dizzy' && hyp(b.x - a.x, b.y - a.y) < a.r * 0.85)
+      const hit = S.bots.filter(b => b.state !== 'dizzy' && b.invuln <= 0 && hyp(b.x - a.x, b.y - a.y) < a.r * 0.85)
         .sort((p, q) => hyp(p.x - a.x, p.y - a.y) - hyp(q.x - a.x, q.y - a.y)).slice(0, 2);
-      if ((leaderIn || hit.length) && tryShield()) { /* 护盾挡住 */ }
-      else {
-        if (leaderIn) hitLeader(a.x, a.y, true);
-        hit.forEach(b => knockOut(b, a.x, a.y));
-      }
+      if (hit.length && !tryShield()) hit.forEach(b => knockOut(b, a.x, a.y));
     }
     if (a.t >= 1.15) { d.attack = null; d.fireCD = 2.2; }
   }
 }
 
 // ---------------- 蝙蝠 ----------------
-function updateBats(dt, sneaking, sp) {
-  const S = G.S, Ld = S.leader;
-  const want = S.hidden ? 0 : sp < 15 ? 45 : sneaking ? 58 : 92;
+function updateBats(dt) {
+  const S = G.S, g = S.group;
+  const want = S.hidden ? 0 : g.speed < 15 ? 45 : g.mode === 'sneak' ? 58 : 92;
   for (const b of S.bats) {
     b.flap += dt * 14;
     if (b.cd > 0) b.cd -= dt;
     if (b.alarm > 0) b.alarm -= dt;
     b.detR = lerp(b.detR, want, Math.min(1, dt * 5));
-    // 沿路线飞
     const P = b.path;
     let next = b.seg + b.dir;
     if (b.loop) next = (b.seg + 1) % P.length;
@@ -994,119 +1021,77 @@ function updateBats(dt, sneaking, sp) {
       b.x = tx; b.y = ty; b.seg = next;
       if (!b.loop) { if (b.seg === P.length - 1) b.dir = -1; else if (b.seg === 0) b.dir = 1; }
     } else { b.x += dx / d * spd * dt; b.y += dy / d * spd * dt; }
-    b.faceX = dx >= 0 ? 1 : -1;
-    // 发现：队长，或者队伍里任何一个伙伴走进光圈（尾巴也算）
-    let seen = b.cd <= 0 && !S.over && hyp(Ld.x - b.x, Ld.y - (b.y + 30)) < b.detR;
-    if (!seen && b.cd <= 0 && !S.over && b.detR > 1) {
-      const r2 = b.detR * 0.75;
-      for (const f of S.bots) if (f.state !== 'dizzy' && Math.abs(f.x - b.x) < r2 && hyp(f.x - b.x, f.y - (b.y + 30)) < r2) { seen = true; break; }
+    // 群里任何一个机器人走进光圈都会被发现
+    let seen = false;
+    if (b.cd <= 0 && !S.over && b.detR > 1) {
+      const ly = b.y + 30, r2 = b.detR * 0.8;
+      if (hyp(g.x - b.x, g.y - ly) < b.detR) seen = true;
+      else for (const f of S.bots) if (f.state !== 'dizzy' && Math.abs(f.x - b.x) < r2 && hyp(f.x - b.x, f.y - ly) < r2) { seen = true; break; }
     }
     if (seen) {
       b.cd = 6; b.alarm = 1.4;
       SFX.bat();
       noiseBurst(b.x, b.y, 48, 760);
       S.ripples.push({ x: b.x, y: b.y, r: 10, maxR: 300, life: 1, max: 1, bat: true });
-      if (!G.seenHints.has('bat')) hint('bat', '蝙蝠尖叫了！附近的龙被吵得快醒了。别碰蝙蝠脚下的光圈——踮脚时光圈会变小。', 5.5);
+      hint('bat', '蝙蝠尖叫了！附近的龙被吵得快醒了。别让任何一个机器人碰到蝙蝠脚下的光圈——踮脚时光圈会变小。', 5.5);
     }
   }
 }
 
-// ---------------- 石门 ----------------
-function updateGates(dt, power) {
-  const S = G.S, Ld = S.leader;
-  for (const g of S.gates) {
-    if (g.open) continue;
-    if (g.warnT > 0) g.warnT -= dt;
-    const [x, y, w, h] = g.rect;
-    const cx = clamp(Ld.x, x, x + w), cy = clamp(Ld.y, y, y + h);
-    const touching = hyp(Ld.x - cx, Ld.y - cy) < 27 && Ld.stun <= 0 && !S.over;
-    if (touching && power >= g.power) {
-      g.prog += dt / 1.3;
-      if (Math.random() < 0.35) spawnDust(cx + rand(-20, 20), cy + rand(-10, 10), 1, 'rgba(150,140,130,0.6)');
-      if (g.prog >= 1) openGate(g);
-    } else {
-      g.prog = Math.max(0, g.prog - dt * 0.8);
-      if (touching && g.warnT <= 0) {
-        g.warnT = 2.5; SFX.deny();
-        showBanner(`这扇石门需要 ${g.power} 点力气（你现在 ${power}）。先去别处偷蛋，壮大军团再回来！`, 3.2);
-      }
-    }
-    if (!G.seenHints.has('gate') && hyp(Ld.x - (x + w / 2), Ld.y - (y + h / 2)) < 260) {
-      hint('gate', `石门！军团力气达到 ${g.power} 就能推开——顶着它别松手。推门会有点吵。`, 5);
-    }
-  }
-}
-function openGate(g) {
-  const S = G.S;
-  g.open = true;
-  const [x, y, w, h] = g.rect, cx = x + w / 2, cy = y + h / 2;
-  S.shake = Math.max(S.shake, 12);
-  SFX.gate();
-  noiseBurst(cx, cy, 28, 650);
-  spawnDust(cx, cy, 26, 'rgba(150,140,130,0.7)');
-  g.rubble = [];
-  const r = seeded(Math.round(cx + cy));
-  for (let k = 0; k < 9; k++) g.rubble.push({ x: x + r() * w, y: y + r() * h, s: 6 + r() * 10, rot: r() * TAU });
-  floatText(cx, cy - 30, '轰隆！', '#f6ead0');
-  showBanner('军团推开了石门！', 2.5, 'good');
-}
-
-// ---------------- 技能 ----------------
-function useLullaby() {
-  const S = G.S;
-  if (!S || S.over) return;
-  if (S.lullabyUses <= 0) {
-    showBanner(S.lullabyMax > 0 ? '这一关的摇篮曲用完了' : '还没有消音师——孵出或改造消音师才能放摇篮曲', 2.2);
-    return;
-  }
-  S.lullabyUses--;
-  S.lullabyFx = 2.2;
-  SFX.lullaby();
+// ---------------- 安眠铃：冷却好了、附近有龙开始警觉时自动响 ----------------
+function updateBells(dt, st) {
+  const S = G.S, g = S.group;
+  if (S.bellFx > 0) S.bellFx -= dt;
+  if (st.bells <= 0 || S.over) return;
+  if (S.bellCD > 0) { S.bellCD -= dt; return; }
+  let needed = false;
   for (const d of S.dragons) {
-    if (d.mode === 'sleep') d.alert = Math.max(0, d.alert - 60);
-    else if (d.mode === 'awake') {
-      if (d.type === 'mother' && d.enraged && S.carry && S.carry.type === 'mother') d.drowsy = 5;
-      else { d.mode = 'return'; d.attack = null; }
-    }
+    const dd = hyp(d.x - g.x, d.y - g.y);
+    if ((d.mode === 'sleep' && d.alert >= 20 && dd < 650) || (d.mode === 'awake' && dd < 750)) { needed = true; break; }
   }
-  for (let i = 0; i < 14; i++) addParticle({ type: 'note', x: S.leader.x, y: S.leader.y - 20, vx: Math.cos(i / 14 * TAU) * 160, vy: Math.sin(i / 14 * TAU) * 120 - 30, g: 0, life: 1.6, max: 1.6, size: 18, color: i % 2 ? '#ffd84a' : '#9fd3ff' });
-  showBanner('♪ 摇篮曲飘过洞穴……龙们又犯困了', 3, 'good');
+  if (!needed) return;
+  S.bellCD = 20 / st.bells;
+  const ringers = S.bots.filter(b => b.state !== 'dizzy' && b.data.parts.includes('bell'));
+  const r = ringers[Math.random() * ringers.length | 0] || { x: g.x, y: g.y };
+  S.bellFx = 1.6; S.bellX = r.x; S.bellY = r.y;
+  SFX.bell();
+  floatText(r.x, r.y - 44, '叮～', '#ffe9a8');
+  for (let i = 0; i < 8; i++) addParticle({ type: 'note', x: r.x, y: r.y - 30, vx: Math.cos(i / 8 * TAU) * 110, vy: Math.sin(i / 8 * TAU) * 80 - 30, g: 0, life: 1.4, max: 1.4, size: 16, color: i % 2 ? '#ffd84a' : '#9fd3ff' });
+  for (const d of S.dragons) {
+    const dd = hyp(d.x - g.x, d.y - g.y);
+    if (d.mode === 'sleep' && dd < 650) d.alert = Math.max(0, d.alert - 25);
+    else if (d.mode === 'awake' && dd < 750) d.drowsy = Math.max(d.drowsy, 4);
+  }
+  hint('bell', '安眠铃自动响了：附近的龙平静了一些，追你们的龙会犯困变慢。冷却好了它会再响。', 4.5);
 }
 
-function tryFinishEarly() {
-  const S = G.S;
-  if (!S || S.over) return;
-  if (S.inNest && S.score >= S.L.targets[0]) finishLevel(true);
-  else if (S.score >= S.L.targets[0]) showBanner('回到窝里才能按 Enter 收工', 2);
-}
-
+// ---------------- 结束 ----------------
 function finishLevel(success) {
   const S = G.S, L = S.L, i = G.levelIndex;
   if (S.over) return;
   S.over = true;
-  const all = S.eggs.every(e => e.state === 'done' || e.state === 'hatching');
-  let stars = 0;
-  if (success) stars = all ? 3 : S.score >= L.targets[1] ? 2 : 1;
+  const elapsed = Math.min(S.timeMax, S.timeMax - Math.max(0, S.timeLeft));
+  const flags = { clear: success, quiet: success && S.wakes === 0, fast: success && elapsed <= L.par };
+  const stars = (flags.clear ? 1 : 0) + (flags.quiet ? 1 : 0) + (flags.fast ? 1 : 0);
   const prev = G.run.best[i] || 0;
   const bonus = success ? 5 * Math.max(0, stars - prev) : 0;
   const earned = success ? S.coinsGot + bonus : 0;
-  // 军团：本关所有伙伴（晕倒的也带回家）+ 还没孵完的蛋
-  const pending = [...S.hatchQueue];
-  if (S.hatching && !S.hatching.spawned) pending.push(S.hatching.egg);
-  const armyAfter = [...S.bots.map(b => b.shape), ...pending.flatMap(e => e.hatch)];
-  const armyBefore = S.armyStart;
+  const armyBefore = G.run.robots.length;
   if (success) {
     G.run.best[i] = Math.max(prev, stars);
+    G.run.bestTime[i] = G.run.bestTime[i] ? Math.min(G.run.bestTime[i], elapsed) : elapsed;
     G.run.coins += earned;
     G.run.level = Math.max(G.run.level, Math.min(i + 1, LEVELS.length));
-    G.run.army = armyAfter;
-    G.run.peakArmy = Math.max(G.run.peakArmy || 0, armyAfter.length + 1);
+    G.run.robots = S.bots.map(b => b.data);
+    G.run.wakesTotal += S.wakes;
   }
   saveGame();
   SFX.setMode(success ? 'win' : 'off');
   if (success) SFX.clear(); else SFX.fail();
+  const result = { success, stars, flags, prev, bonus, earned, coinsGot: S.coinsGot, elapsed, wakes: S.wakes,
+    delivered: S.delivered, total: S.eggs.length, armyBefore, armyAfter: S.bots.length };
   setTimeout(() => {
-    if (G.S !== S || (G.phase !== 'play' && G.phase !== 'paused')) return; // 已经离开这一关
-    UI.showResult({ success, stars, prev, bonus, earned, coinsGot: S.coinsGot, score: S.score, all, time: S.timeLeft, armyBefore, armyAfter: armyAfter.length + 1 });
+    if (G.S !== S || (G.phase !== 'play' && G.phase !== 'paused')) return;
+    UI.showResult(result);
   }, success ? 900 : 700);
 }
