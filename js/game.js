@@ -31,8 +31,8 @@ function loadImages(onProgress) {
 
 // ---------------- 存档（跨关保留的军团）----------------
 function pickName(used) {
-  const pool = NAME_POOL.filter(n => !used.has(n));
-  return pool.length ? pool[Math.random() * pool.length | 0] : '小' + (used.size + 1);
+  const pool = T('names').filter(n => !used.has(n));
+  return pool.length ? pool[Math.random() * pool.length | 0] : T('nameFallback', { n: used.size + 1 });
 }
 function makeRobotData(rarity, run, usedNames) {
   const used = usedNames || new Set(run.robots.map(r => r.name));
@@ -139,6 +139,7 @@ function makeBot(data, x, y) {
     data, x, y, vx: 0, vy: 0, state: 'ok', dizzyT: 0, invuln: 0, phase: Math.random() * TAU,
     blinkT: rand(1, 4), blink: 0, lookX: 1, lookY: 0, glanceT: rand(1, 3), pop: 1, hopZ: 0, hop: null, farT: 0,
     target: [x, y], ph: Math.random() * TAU, eggRef: null, slot: null,
+    path: null, pi: 0, pathT: 0, chaseCheck: Math.random() * 0.3, stuckN: 0, lastD: null, forceChase: false,
   };
 }
 function botPower(b) { let p = 1; for (const q of b.data.parts) if (q === 'arm') p++; return p; }
@@ -146,7 +147,7 @@ function makeDragon(def, L) {
   const scale = def.scale || 0.55;
   return {
     x: def.x, y: def.y, homeX: def.x, homeY: def.y, scale,
-    hear: def.hear || 1, hearR: def.hearR || 540, type: def.type || 'normal', label: def.label || '',
+    hear: def.hear || 1, hearR: def.hearR || 540, type: def.type || 'normal', label: def.label ? T('dragonLabel.' + def.label) : '',
     cycle: !!L.cycles, cyc: Math.random() * 7, light: false,
     mode: 'sleep', alert: 0, cue55: false, cue80: false,
     facing: -1, awakeT: 0, roarT: 0, fireCD: 0, attack: null, lastX: def.x, lastY: def.y,
@@ -180,9 +181,9 @@ function startLevel(i) {
     S.bots.push(makeBot(d, N.x + Math.cos(a) * 30, N.y + Math.sin(a) * 26));
   });
   for (const [type, x, y] of L.eggs) {
-    const T = EGG_TYPES[type];
+    const ET = EGG_TYPES[type];
     S.eggs.push({ type, x, y, homeX: x, homeY: y, vx: 0, vy: 0, state: 'idle', wobble: 0, warnT: 0, lift: 0,
-      name: T.name, weight: T.weight, rarity: T.rarity, r: T.r, tx: x, ty: y, crew: [] });
+      name: ET.name, weight: ET.weight, rarity: ET.rarity, r: ET.r, tx: x, ty: y, crew: [] });
   }
   for (const d of L.dragons) {
     const dr = makeDragon(d, L);
@@ -218,10 +219,11 @@ function startLevel(i) {
   }
   const st = refreshStats();
   S.shields = st.shields;
+  buildNav(); // 关卡加载时就算好寻路格子，开始玩时不卡
   Render.prepareLevel(S);
   updateFormation(0, BASE_SPD);
   for (const b of S.bots) { b.x = b.target[0]; b.y = b.target[1]; collide(b, 13); }
-  SFX.setMode('calm');
+  SFX.setMode('calm'); SFX.setDawn(false);
 }
 
 // 当前清醒的机器人统计
@@ -324,7 +326,7 @@ function update(dt) {
   } else if (g.speed > 40) g.stuckT = 0;
 
   // 大家都晕倒了就走不动
-  if (st.count === 0 && g.target) { g.target = null; showBanner('大家都晕倒了！等一会儿，它们会自己醒过来……', 2.5, 'danger'); }
+  if (st.count === 0 && g.target) { g.target = null; showBanner(T('msg.allDizzy'), 2.5, 'danger'); }
   const moving = !!g.target && dist > 1;
   const wantDash = moving && g.tier === 'dash';
   const dashing = wantDash && g.stamina > 0.05;
@@ -333,7 +335,7 @@ function update(dt) {
   else g.stamina = Math.min(g.maxStam, g.stamina + dt * 0.45);
   g.dashing = dashing;
   g.mode = !moving ? 'idle' : g.tier === 'sneak' ? 'sneak' : dashing ? 'dash' : 'walk';
-  if (wantDash && !dashing && g.stamina <= 0.05) hint('stamina', '冲刺的体力用完了，大家改成正常走。歇一会儿就恢复。', 3.5);
+  if (wantDash && !dashing && g.stamina <= 0.05) hint('stamina', T('msg.tired'), 3.5);
 
   let spd = BASE_SPD * (g.mode === 'sneak' ? 0.45 : g.mode === 'dash' ? 1.65 : 1);
   const W = carriedWeight();
@@ -359,9 +361,9 @@ function update(dt) {
   const zi = zoneInfo(g.x, g.y);
   S.zinfo = zi; S.hidden = zi.hidden;
   S.inNest = hyp(g.x - L.nest.x, g.y - L.nest.y) < L.nest.r;
-  if (zi.hidden) hint('hide', '躲进蘑菇丛：这里噪音很小，醒着的龙也看不见你们。');
-  if (zi.gravel && g.speed > 20) hint('gravel', '脚下是金币地毯，叮当响，噪音翻倍！踮着脚走，或者绕开。');
-  if (zi.bridge && g.speed > 20) hint('bridge', '木桥嘎吱嘎吱……过桥时最好踮脚。');
+  if (zi.hidden) hint('hide', T('msg.hide'));
+  if (zi.gravel && g.speed > 20) hint('gravel', T('msg.gravel'));
+  if (zi.bridge && g.speed > 20) hint('bridge', T('msg.bridge'));
 
   // ---- 噪音 ----
   let base = 0;
@@ -389,7 +391,7 @@ function update(dt) {
   if (S.shieldFx > 0) S.shieldFx -= dt;
   if (S.inNest && S.shields < st.shields) {
     S.shields = st.shields;
-    floatText(g.x, g.y - 70, `护盾补满 ×${S.shields}`, '#9fd3ff');
+    floatText(g.x, g.y - 70, T('msg.shieldRefill', { n: S.shields }), '#9fd3ff');
   }
 
   // ---- 金币 ----
@@ -423,11 +425,10 @@ function update(dt) {
     if (!rescued) for (const o of S.bots) if (o !== b && o.state !== 'dizzy' && Math.abs(o.x - b.x) < 30 && hyp(o.x - b.x, o.y - b.y) < 28) { rescued = true; break; }
     if (b.dizzyT > 0.7 && rescued) {
       b.state = 'ok'; b.invuln = 1.2; b.pop = 0.6;
-      SFX.rescue(); floatText(b.x, b.y - 30, `${b.data.name}醒了！`, '#9ff0c0');
+      SFX.rescue(); floatText(b.x, b.y - 30, T('msg.rescued', { name: b.data.name }), '#9ff0c0');
     } else if (b.dizzyT > 8) {
-      b.state = 'ok'; b.invuln = 1.5; b.farT = 0;
-      b.hop = { fx: b.x, fy: b.y, t: 0, dur: clamp(hyp(b.x - g.x, b.y - g.y) / 500, 0.5, 1.4) };
-      floatText(b.x, b.y - 30, `${b.data.name}自己醒啦！`, '#9ff0c0');
+      b.state = 'ok'; b.invuln = 1.5; b.forceChase = true; b.chaseCheck = 0; b.lastD = null;
+      floatText(b.x, b.y - 30, T('msg.selfWake', { name: b.data.name }), '#9ff0c0');
     }
   }
 
@@ -440,16 +441,16 @@ function update(dt) {
   S.texts = S.texts.filter(t => t.life > 0);
 
   // ---- 提示与计时 ----
-  if (S.maxAlert > 30 && g.mode !== 'sneak') hint('sneak', '龙听到动静了！点在离机器人们很近的地方，它们就会踮着脚走，几乎没声音。', 5);
+  if (S.maxAlert > 30 && g.mode !== 'sneak') hint('sneak', T('msg.sneak'), 5);
   if (L.cycles) {
     for (const d of S.dragons) if (d.mode === 'sleep' && d.light && hyp(d.x - g.x, d.y - g.y) < d.hearR) {
-      hint('light', '注意！这条龙的 Z 变成了黄色小字——它在浅睡，最容易被吵醒。等它变回蓝色大 Z 再动。', 5.5);
+      hint('light', T('msg.light'), 5.5);
       break;
     }
   }
   const elapsed = S.timeMax - S.timeLeft;
-  if (!S.over && !S.parMissed && elapsed > S.par) { S.parMissed = true; showBanner('超过目标用时了，「快」这颗星没了。还是要在天亮前搬完！', 3); }
-  if (!S.over && !S.warned30 && S.timeLeft < 30) { S.warned30 = true; showBanner('天快亮了！还剩 30 秒', 3, 'danger'); }
+  if (!S.over && !S.parMissed && elapsed > S.par) { S.parMissed = true; showBanner(T('msg.parMissed'), 3); }
+  if (!S.over && !S.warned30 && S.timeLeft < 30) { S.warned30 = true; showBanner(T('msg.dawn30'), 3, 'danger'); }
   if (!S.over && S.timeLeft < S.warnTick - 1 && S.timeLeft > 0) { S.warnTick = Math.ceil(S.timeLeft); if (S.warnTick <= 10) SFX.tick(); }
 
   // ---- 结束判定：搬完所有蛋才过关 ----
@@ -463,12 +464,16 @@ function update(dt) {
       finishLevel(false);
     }
   }
-  SFX.setMode(S.anyAwake ? 'chase' : S.maxAlert >= 55 ? 'tense' : 'calm');
+  if (S.maxAlert >= 55) S.musicTense = true; else if (S.maxAlert < 42) S.musicTense = false;
+  if (!S.over) {
+    SFX.setMode(S.anyAwake ? 'chase' : S.musicTense ? 'tense' : 'sneak');
+    SFX.setDawn(S.timeLeft < 30);
+  }
 }
 
 function animBot(b, dt, sp) {
   b.phase += dt * (sp > 15 ? 6 + sp / 30 : 2);
-  b.hopZ = b.hop ? b.hopZ : sp > 15 ? Math.abs(Math.sin(b.phase)) * 4 : 0;
+  b.hopZ = sp > 15 ? Math.abs(Math.sin(b.phase)) * 4 : 0;
   if (b.pop < 1) b.pop = Math.min(1, b.pop + dt * 2.5);
   b.blinkT -= dt;
   if (b.blinkT <= 0) { b.blink = 0.14; b.blinkT = rand(2, 5); }
@@ -476,14 +481,122 @@ function animBot(b, dt, sp) {
 }
 
 // =============================================================
-// 队形：抬蛋的围着蛋，其余的按性格簇拥在群体中心周围
+// 寻路：被挡住的机器人沿着能走的格子绕回来（不再飞）
 // =============================================================
+const NAV = { cell: 20, cols: 0, rows: 0, grid: null, dirty: true };
+function buildNav() {
+  const L = G.S.L, C = NAV.cell;
+  NAV.cols = Math.ceil(L.w / C); NAV.rows = Math.ceil(L.h / C);
+  NAV.grid = new Uint8Array(NAV.cols * NAV.rows);
+  for (let r = 0; r < NAV.rows; r++) for (let c = 0; c < NAV.cols; c++) {
+    NAV.grid[r * NAV.cols + c] = blockedAt(c * C + C / 2, r * C + C / 2, 11) ? 1 : 0;
+  }
+  NAV.dirty = false;
+}
+function navFree(x, y) {
+  const c = x / NAV.cell | 0, r = y / NAV.cell | 0;
+  if (c < 0 || r < 0 || c >= NAV.cols || r >= NAV.rows) return false;
+  return NAV.grid[r * NAV.cols + c] === 0;
+}
+function lineFree(ax, ay, bx, by) {
+  if (NAV.dirty) buildNav();
+  const d = hyp(bx - ax, by - ay), n = Math.ceil(d / 10);
+  for (let i = 1; i < n; i++) if (!navFree(ax + (bx - ax) * i / n, ay + (by - ay) * i / n)) return false;
+  return true;
+}
+function findPath(sx, sy, tx, ty) {
+  if (NAV.dirty) buildNav();
+  const C = NAV.cell, cols = NAV.cols, rows = NAV.rows, grid = NAV.grid;
+  const cellOf = (x, y) => clamp(y / C | 0, 0, rows - 1) * cols + clamp(x / C | 0, 0, cols - 1);
+  // 起点或终点在障碍里时，找最近的空格
+  const nearestFree = idx => {
+    if (!grid[idx]) return idx;
+    const c0 = idx % cols, r0 = idx / cols | 0;
+    for (let rad = 1; rad < 8; rad++) for (let dr = -rad; dr <= rad; dr++) for (let dc = -rad; dc <= rad; dc++) {
+      const c = c0 + dc, r = r0 + dr;
+      if (c >= 0 && r >= 0 && c < cols && r < rows && !grid[r * cols + c]) return r * cols + c;
+    }
+    return -1;
+  };
+  const s0 = nearestFree(cellOf(sx, sy)), goal = nearestFree(cellOf(tx, ty));
+  if (s0 < 0 || goal < 0) return null;
+  const N = cols * rows, gs = new Float32Array(N).fill(1e9), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+  const gc = goal % cols, gr = goal / cols | 0;
+  const hfn = i => { const dc = Math.abs(i % cols - gc), dr = Math.abs((i / cols | 0) - gr); return (dc + dr) + (1.414 - 2) * Math.min(dc, dr); };
+  const heap = [];
+  const push = (i, f) => { heap.push([f, i]); let k = heap.length - 1; while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { const a = 2 * k + 1, b = a + 1; let m = k; if (a < heap.length && heap[a][0] < heap[m][0]) m = a; if (b < heap.length && heap[b][0] < heap[m][0]) m = b; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
+  gs[s0] = 0; push(s0, hfn(s0));
+  let it = 0, found = false;
+  while (heap.length && it++ < 12000) {
+    const [, cur] = pop();
+    if (closed[cur]) continue;
+    if (cur === goal) { found = true; break; }
+    closed[cur] = 1;
+    const cc = cur % cols, cr = cur / cols | 0;
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue;
+      const nc = cc + dc, nr = cr + dr;
+      if (nc < 0 || nr < 0 || nc >= cols || nr >= rows) continue;
+      const ni = nr * cols + nc;
+      if (grid[ni] || closed[ni]) continue;
+      if (dr && dc && (grid[cr * cols + nc] || grid[nr * cols + cc])) continue; // 不切墙角
+      const ng = gs[cur] + (dr && dc ? 1.414 : 1);
+      if (ng < gs[ni]) { gs[ni] = ng; from[ni] = cur; push(ni, ng + hfn(ni)); }
+    }
+  }
+  if (!found) return null;
+  const cells = [];
+  for (let i = goal; i >= 0; i = from[i]) { cells.push(i); if (i === s0) break; }
+  cells.reverse();
+  const pts = cells.map(i => [(i % cols) * C + C / 2, (i / cols | 0) * C + C / 2]);
+  pts[pts.length - 1] = [tx, ty];
+  // 拉直：能直接看到的点就跳过中间的
+  const out = [];
+  let ax = sx, ay = sy, k = 0;
+  while (k < pts.length) {
+    let far = k;
+    for (let j = pts.length - 1; j > k; j--) if (lineFree(ax, ay, pts[j][0], pts[j][1])) { far = j; break; }
+    out.push(pts[far]); ax = pts[far][0]; ay = pts[far][1]; k = far + 1;
+  }
+  return out;
+}
+function startChase(b) {
+  const p = findPath(b.x, b.y, b.target[0], b.target[1]);
+  if (!p || !p.length) return false;
+  b.path = p; b.pi = 0; b.pathT = 1.2;
+  if (!b.chaseShown) { b.chaseShown = true; hint('chase', T('msg.chaseHint'), 3); }
+  return true;
+}
+
+// =============================================================
+// 队形：抬蛋的把蛋顶在头上；其余的按性格跟在旁边
+// =============================================================
+const CARRY_LIFT = 28;
+// 抬蛋的人在蛋下面怎么站（相对蛋的落地位置，画面上的左右前后）
+function carrySlots(n, r) {
+  const w = Math.max(15, r * 0.62);
+  if (n === 1) return [[0, 7]];
+  if (n === 2) return [[-w, 5], [w, 5]];
+  if (n === 3) return [[-w * 1.05, 1], [w * 1.05, 1], [0, 12]];
+  const rows = [];
+  let left = n;
+  const front = n <= 4 ? Math.ceil(n / 2) : 3;
+  rows.push(front); left -= front;
+  while (left > 0) { const k = Math.min(3, left); rows.push(k); left -= k; }
+  const out = [], ys = [10, -8, -21], spread = [w, w * 1.3, w * 1.55];
+  rows.forEach((k, ri) => {
+    for (let i = 0; i < k; i++) out.push([k === 1 ? 0 : -spread[ri] + i * 2 * spread[ri] / (k - 1), ys[ri] || -21]);
+  });
+  return out;
+}
+
 function updateFormation(dt, leaderSpd) {
   const S = G.S, g = S.group;
   const act = S.bots.filter(b => b.state !== 'dizzy');
   const carried = S.carried;
 
-  // 1) 给每颗蛋分配抬蛋的（尽量保持原来的人，不够再找离蛋最近的）
+  // 1) 给每颗蛋分配抬蛋的：刚好够力气的几个（尽量保持原来的人，不够再找离蛋最近的）
   for (const b of S.bots) if (b.state === 'dizzy' || (b.eggRef && !carried.includes(b.eggRef))) b.eggRef = null;
   const pool = new Set(act);
   for (const e of carried) {
@@ -499,12 +612,12 @@ function updateFormation(dt, leaderSpd) {
   }
   for (const b of pool) b.eggRef = null;
 
-  // 2) 蛋的位置：一颗在中心；多颗围成一圈
+  // 2) 蛋的位置：一颗在中心；多颗并排
   const k = carried.length, ang = g.sdir;
   let extent = 0;
-  if (k === 1) { carried[0].tx = g.x; carried[0].ty = g.y; extent = carried[0].r + 28; }
+  if (k === 1) { carried[0].tx = g.x; carried[0].ty = g.y; extent = carried[0].r + 30; }
   else if (k > 1) {
-    const maxE = Math.max(...carried.map(e => e.r + 28));
+    const maxE = Math.max(...carried.map(e => e.r + 34));
     const Re = maxE / Math.sin(Math.PI / k) * 0.95;
     carried.forEach((e, i) => {
       const a = ang + Math.PI / 2 + i * TAU / k;
@@ -512,21 +625,15 @@ function updateFormation(dt, leaderSpd) {
     });
     extent = Re + maxE;
   }
-  // 3) 抬蛋的围着蛋
+  // 3) 抬蛋的站到蛋下面，把蛋顶在头上
   for (const e of carried) {
-    const c = e.crew.length, rr = e.r + 13;
-    const cap = Math.max(4, Math.floor(TAU * rr / 21));
-    e.crew.forEach((b, i) => {
-      const ring = i < cap ? 0 : 1, n = ring ? c - cap : Math.min(c, cap), j = ring ? i - cap : i;
-      const a = ang + Math.PI + j / n * TAU + ring * 0.3;
-      const r = rr + ring * 20;
-      b.target = [e.x + Math.cos(a) * r, e.y + Math.sin(a) * r * 0.85];
-    });
+    const slots = carrySlots(e.crew.length, e.r);
+    e.crew.forEach((b, i) => { b.carrySlot = slots[i]; b.target = [e.tx + slots[i][0], e.ty + slots[i][1]]; });
   }
-  // 4) 其余的按性格站位
+  // 4) 其余的按性格站在旁边，和抬蛋小队之间留一点空隙
   const free = act.filter(b => !b.eggRef);
   const sig = free.map(b => b.data.id).join(',') + '|' + Math.round(extent / 12);
-  if (sig !== S.slotSig || S.t - S.slotT > 0.8) { assignSlots(free, extent); S.slotSig = sig; S.slotT = S.t; }
+  if (sig !== S.slotSig || S.t - S.slotT > 0.8) { assignSlots(free, extent ? extent + 20 : 0); S.slotSig = sig; S.slotT = S.t; }
   for (const b of free) {
     if (!b.slot) b.slot = { r: 20, a: 0 };
     let r = b.slot.r, a = b.slot.a;
@@ -538,42 +645,64 @@ function updateFormation(dt, leaderSpd) {
   // 5) 移动
   for (const b of act) {
     if (b.invuln > 0) b.invuln -= dt;
-    const tx = b.target[0], ty = b.target[1];
-    if (b.hop) {
-      const h = b.hop; h.t += dt / h.dur;
-      const t = Math.min(1, h.t);
-      b.x = lerp(h.fx, tx, t); b.y = lerp(h.fy, ty, t); b.hopZ = Math.sin(t * Math.PI) * 70;
-      if (t >= 1) { b.hop = null; b.farT = 0; b.hopZ = 0; collide(b, 13); }
-      continue;
-    }
     if (dt <= 0) continue;
     const pers = b.data.personality;
-    const maxSp = Math.max(230, leaderSpd * 1.5) * (pers === 'sleepy' ? 0.8 : pers === 'eager' ? 1.12 : 1);
-    const dx = tx - b.x, dy = ty - b.y, d = hyp(dx, dy);
-    const want = Math.min(maxSp, d * (pers === 'sleepy' ? 4 : 6));
-    const vx = d > 0.5 ? dx / d * want : 0, vy = d > 0.5 ? dy / d * want : 0;
+    let tx = b.target[0], ty = b.target[1];
+    const d = hyp(tx - b.x, ty - b.y);
+    // 被挡住了？就找路绕回来
+    b.chaseCheck -= dt;
+    if (!b.path && b.chaseCheck <= 0) {
+      b.chaseCheck = 0.3;
+      if (d > 60) {
+        const blockedLine = !lineFree(b.x, b.y, tx, ty);
+        if (b.lastD != null && b.lastD - d < 6) b.stuckN++; else b.stuckN = 0;
+        if (blockedLine || b.stuckN >= 2 || b.forceChase) startChase(b);
+      } else b.stuckN = 0;
+      b.lastD = d;
+      b.forceChase = false;
+    }
+    let maxSp = Math.max(230, leaderSpd * 1.5) * (pers === 'sleepy' ? 0.8 : pers === 'eager' ? 1.12 : 1);
+    if (b.path) {
+      // 追赶：沿着路线跑，比队伍快
+      maxSp = clamp(1.6 * Math.max(g.speed, 140), 220, 300);
+      b.pathT -= dt;
+      if (b.pathT <= 0) { if (!startChase(b)) b.path = null; }
+      if (b.path) {
+        let wp = b.path[b.pi];
+        while (wp && hyp(wp[0] - b.x, wp[1] - b.y) < 14 && b.pi < b.path.length - 1) { b.pi++; wp = b.path[b.pi]; }
+        if (d < 50 || (b.pi >= b.path.length - 1 && hyp(wp[0] - b.x, wp[1] - b.y) < 14) || (d < 120 && lineFree(b.x, b.y, tx, ty))) { b.path = null; b.stuckN = 0; b.lastD = null; }
+        else { tx = wp[0]; ty = wp[1]; }
+      }
+    }
+    const dx = tx - b.x, dy = ty - b.y, dd = hyp(dx, dy);
+    const want = b.path ? maxSp : Math.min(maxSp, dd * (pers === 'sleepy' ? 4 : 6));
+    const vx = dd > 0.5 ? dx / dd * want : 0, vy = dd > 0.5 ? dy / dd * want : 0;
     const kk = Math.min(1, dt * 10);
     b.vx += (vx - b.vx) * kk; b.vy += (vy - b.vy) * kk;
     b.x += b.vx * dt; b.y += b.vy * dt;
+    // 分开一点，别叠在一起（同一颗蛋下面的可以挤紧些）
     for (const o of act) {
       if (o === b) continue;
       const ex = b.x - o.x, ey = b.y - o.y;
       if (ex > 18 || ex < -18 || ey > 18 || ey < -18) continue;
+      const lim = b.eggRef && b.eggRef === o.eggRef ? 13 : 18;
       const ed = hyp(ex, ey);
-      if (ed < 18 && ed > 0.01) { const p = (18 - ed) * 0.5; b.x += ex / ed * p; b.y += ey / ed * p; }
+      if (ed < lim && ed > 0.01) { const p = (lim - ed) * 0.5; b.x += ex / ed * p; b.y += ey / ed * p; }
     }
     collide(b, 13);
     const sp = hyp(b.vx, b.vy);
-    // 看的方向：走路看前面；好奇的停下来会东张西望
     b.glanceT -= dt;
-    if (sp > 20) { b.lookX = b.vx / sp; b.lookY = b.vy / sp; }
+    if (b.eggRef) {
+      // 抬蛋的抬头看着蛋
+      b.lookX = clamp((b.eggRef.x - b.x) / 25, -1, 1); b.lookY = -0.95;
+    } else if (sp > 20) { b.lookX = b.vx / sp; b.lookY = b.vy / sp; }
     else if (b.glanceT <= 0) {
       b.glanceT = pers === 'curious' ? rand(0.6, 1.6) : rand(2, 4);
       const a = Math.random() * TAU; b.lookX = Math.cos(a); b.lookY = Math.sin(a) * 0.6;
     }
     animBot(b, dt, sp);
-    if (d > 220) { b.farT += dt; if (b.farT > 1.0) b.hop = { fx: b.x, fy: b.y, t: 0, dur: clamp(d / 600, 0.45, 1.1) }; }
-    else b.farT = 0;
+    // 抬同一颗蛋的步子一致
+    if (b.eggRef) { b.phase = b.eggRef.stepPhase || 0; b.hopZ = g.speed > 15 ? Math.abs(Math.sin(b.phase)) * 3 : 0; }
   }
 }
 
@@ -617,7 +746,7 @@ function updateEggs(dt, st) {
   while (S.carried.length && carriedWeight() > st.power) {
     const e = S.carried[S.carried.length - 1];
     dropEgg(e, true);
-    showBanner(`力气不够了，${e.name}掉了！`, 2.2, 'danger');
+    showBanner(T('msg.dropWeak', { egg: e.name }), 2.2, 'danger');
   }
   for (const e of S.eggs) {
     if (e.warnT > 0) e.warnT -= dt;
@@ -636,14 +765,26 @@ function updateEggs(dt, st) {
       if (spare >= e.weight) pickUp(e);
       else if (e.warnT <= 0) {
         e.warnT = 2.6; e.wobble = 1; SFX.deny();
-        if (S.carried.length) showBanner(`再抬${e.name}力气不够了（要 ${e.weight}，只剩 ${spare}）。先送一趟回窝吧！`, 3);
-        else showBanner(`${e.name}要 ${e.weight} 点力气才抬得动（你们现在 ${st.power}）。`, 3);
+        if (S.carried.length) showBanner(T('msg.noMorePower', { egg: e.name, w: e.weight, spare }), 3);
+        else showBanner(T('msg.needPower', { egg: e.name, w: e.weight, power: st.power }), 3);
       }
     } else if (e.state === 'carried') {
-      const kk = Math.min(1, dt * 8);
-      e.x += (e.tx - e.x) * kk; e.y += (e.ty - e.y) * kk;
-      e.lift = Math.min(12, e.lift + dt * 60);
-      e.wobble = Math.sin(S.t * (g.mode === 'sneak' ? 6 : 12) + e.homeX) * Math.min(1, g.speed / 100) * 0.6;
+      // 蛋跟着抬它的人走：蛋的位置 = 抬蛋的人站位的中心
+      const crew = e.crew.filter(b => b.carrySlot);
+      let ax = e.tx, ay = e.ty;
+      if (crew.length) {
+        ax = 0; ay = 0;
+        for (const b of crew) { ax += b.x - b.carrySlot[0]; ay += b.y - b.carrySlot[1]; }
+        ax /= crew.length; ay /= crew.length;
+      }
+      const kk = Math.min(1, dt * (crew.length ? 16 : 8));
+      e.x += (ax - e.x) * kk; e.y += (ay - e.y) * kk;
+      // 顶在头上：抬蛋的都站到蛋下面了才完全举起来
+      const ready = crew.length && crew.every(b => hyp(b.x - b.carrySlot[0] - e.x, b.y - b.carrySlot[1] - e.y) < 22);
+      if (g.speed > 15) e.stepPhase = (e.stepPhase || 0) + dt * (6 + g.speed / 30);
+      const want = ready ? CARRY_LIFT + Math.abs(Math.sin(e.stepPhase || 0)) * 3 : 10;
+      e.lift += clamp(want - e.lift, -dt * 120, dt * 120);
+      e.wobble = Math.sin((e.stepPhase || 0) * 2) * Math.min(1, g.speed / 100) * 0.25;
       if (hyp(e.x - L.nest.x, e.y - L.nest.y) < L.nest.r - 10) deliverEgg(e);
     }
   }
@@ -654,11 +795,12 @@ function pickUp(e) {
   e.state = 'carried';
   S.carried.push(e);
   SFX.pickup();
+  floatText(e.x, e.y - 60, T('world.heave'), '#f6ead0');
   if (e.type === 'mother') { motherEnrage(); return; }
-  if (S.carried.length === 1) hint('carry', `大家把${e.name}抬起来了！走回窝里就会自动放下。蛋越重越吵，力气比蛋重越多走得越快。`, 4.5);
+  if (S.carried.length === 1) hint('carry', T('msg.carry', { egg: e.name }), 4.5);
   else {
-    hint('multi', `一趟抬了 ${S.carried.length} 颗蛋！蛋越多越重、越吵。力气不够时，最后捡的那颗会先掉。`, 4.5);
-    floatText(e.x, e.y - 60, `一趟 ${S.carried.length} 颗！`, '#ffe28a');
+    hint('multi', T('msg.multi', { n: S.carried.length }), 4.5);
+    floatText(e.x, e.y - 90, T('msg.multiFloat', { n: S.carried.length }), '#ffe28a');
   }
 }
 
@@ -677,7 +819,7 @@ function dropEgg(e, toss) {
     const m = S.mother;
     m.broodTarget = e;
     if (m.mode === 'awake') { m.mode = 'return'; m.attack = null; }
-    showBanner('蛋掉了！龙母过去守着它了……等她睡熟再溜回来。', 4, 'danger');
+    showBanner(T('msg.motherDrop'), 4, 'danger');
   }
 }
 
@@ -687,8 +829,8 @@ function deliverEgg(e) {
   if (i >= 0) S.carried.splice(i, 1);
   e.state = 'hatching';
   S.delivered++;
-  floatText(e.x, e.y - 50, `${e.name}送到！ ${S.delivered}/${S.eggs.length}`, '#ffe28a');
-  SFX.pop();
+  floatText(e.x, e.y - 70, T('msg.delivered', { egg: e.name, d: S.delivered, n: S.eggs.length }), '#ffe28a');
+  SFX.deliver();
   S.hatchQueue.push(e);
   for (const d of S.dragons) if (d.mode === 'awake' && d.type !== 'mother') d.awakeT = Math.min(d.awakeT, 1.5);
   if (e.type === 'mother' && S.mother) {
@@ -699,13 +841,14 @@ function deliverEgg(e) {
 
 function updateHatching(dt) {
   const S = G.S, L = S.L;
-  for (const e of S.hatchQueue) { if (e === (S.hatching && S.hatching.egg)) continue; e.x = lerp(e.x, L.nest.x + 40, dt * 3); e.y = lerp(e.y, L.nest.y - 30, dt * 3); }
+  for (const e of S.hatchQueue) { if (e === (S.hatching && S.hatching.egg)) continue; e.x = lerp(e.x, L.nest.x + 40, dt * 3); e.y = lerp(e.y, L.nest.y - 30, dt * 3); e.lift = Math.max(0, e.lift - dt * 90); }
   if (!S.hatching && S.hatchQueue.length) S.hatching = { egg: S.hatchQueue.shift(), t: 0, cracked: false, spawned: false };
   const h = S.hatching;
   if (!h) return;
   const e = h.egg;
   h.t += dt;
   e.x = lerp(e.x, L.nest.x, Math.min(1, dt * 6)); e.y = lerp(e.y, L.nest.y - 6, Math.min(1, dt * 6));
+  e.lift = Math.max(0, e.lift - dt * 90);
   e.wobble = Math.sin(h.t * 30) * Math.min(1, h.t * 1.4) * 0.5;
   const leg = e.rarity === 'legendary';
   if (h.t > 0.85 && !h.cracked) {
@@ -723,10 +866,8 @@ function updateHatching(dt) {
     nb.pop = 0.1;
     S.bots.push(nb);
     const R = RARITY[data.rarity], P = PERSONALITIES[data.personality];
-    floatText(e.x, e.y - 70, `「${data.name}」`, data.rarity === 'legendary' ? '#ffd84a' : data.rarity === 'rare' ? '#bcd7f2' : '#9ff0c0');
-    const msg = data.rarity === 'legendary'
-      ? `传奇机器人「${data.name}」戴着皇冠出生了！性格${P.name}，能装 ${R.slots} 个零件。`
-      : `新伙伴「${data.name}」破壳！${R.name} · 性格${P.name} · 能装 ${R.slots} 个零件。`;
+    floatText(e.x, e.y - 70, data.name, data.rarity === 'legendary' ? '#ffd84a' : data.rarity === 'rare' ? '#bcd7f2' : '#9ff0c0');
+    const msg = T(data.rarity === 'legendary' ? 'msg.hatchLegend' : 'msg.hatchNew', { name: data.name, pers: P.name, slots: R.slots, rarity: R.name });
     showBanner(msg, 3.2, 'good');
   }
   if (h.t > 2.1) S.hatching = null;
@@ -751,15 +892,16 @@ function updateGates(dt, power) {
       gt.prog = Math.max(0, gt.prog - dt * 0.8);
       if (touching && gt.warnT <= 0) {
         gt.warnT = 2.5; SFX.deny();
-        showBanner(`这扇石门要 ${gt.power} 点力气（你们现在 ${power}）。晕倒的伙伴不算力气哦。`, 3.2);
+        showBanner(T('msg.gateNeed', { need: gt.power, power }), 3.2);
       }
     }
-    if (hyp(g.x - (x + w / 2), g.y - (y + h / 2)) < 280) hint('gate', `石门！大家的力气加起来到 ${gt.power} 就能推开——走过去顶住它。推门会有点吵。`, 5);
+    if (hyp(g.x - (x + w / 2), g.y - (y + h / 2)) < 280) hint('gate', T('msg.gateHint', { need: gt.power }), 5);
   }
 }
 function openGate(gt) {
   const S = G.S;
   gt.open = true;
+  NAV.dirty = true;
   const [x, y, w, h] = gt.rect, cx = x + w / 2, cy = y + h / 2;
   S.shake = Math.max(S.shake, 12);
   SFX.gate();
@@ -768,8 +910,8 @@ function openGate(gt) {
   gt.rubble = [];
   const r = seeded(Math.round(cx + cy));
   for (let k = 0; k < 9; k++) gt.rubble.push({ x: x + r() * w, y: y + r() * h, s: 6 + r() * 10, rot: r() * TAU });
-  floatText(cx, cy - 30, '轰隆！', '#f6ead0');
-  showBanner('大家一起推开了石门！', 2.5, 'good');
+  floatText(cx, cy - 30, T('world.boom'), '#f6ead0');
+  showBanner(T('msg.gateOpen'), 2.5, 'good');
 }
 
 // =============================================================
@@ -785,8 +927,9 @@ function wakeDragon(d, quiet, scripted) {
   const S = G.S, g = S.group;
   if (d.mode === 'awake') return;
   d.mode = 'awake'; d.alert = 100; d.awakeT = 7.5; d.roarT = 1.0; d.attack = null; d.fireCD = 0.6;
+  NAV.dirty = true;
   d.lastX = g.x; d.lastY = g.y; d.facing = g.x > d.x ? 1 : -1;
-  if (!scripted) { S.wakes++; if (!S.over) floatText(d.x, d.y - 120, `龙醒了（第 ${S.wakes} 次）`, '#ff9a9a'); }
+  if (!scripted) { S.wakes++; if (!S.over) floatText(d.x, d.y - 120, T('msg.woke', { n: S.wakes }), '#ff9a9a'); }
   S.shake = Math.max(S.shake, 12);
   SFX.roar();
   spawnDust(d.x, d.y + 40, 14, 'rgba(120,100,90,0.6)');
@@ -798,8 +941,8 @@ function wakeDragon(d, quiet, scripted) {
   if (!quiet) {
     if (!G.seenHints.has('wake')) {
       G.seenHints.add('wake');
-      showBanner('龙醒了！快逃回窝里——龙不敢进窝。躲进蘑菇丛它也看不见你们。', 6, 'danger');
-    } else showBanner('龙醒了！', 2.2, 'danger');
+      showBanner(T('msg.wakeFirst'), 6, 'danger');
+    } else showBanner(T('msg.wake'), 2.2, 'danger');
   }
 }
 
@@ -810,18 +953,18 @@ function motherEnrage() {
   if (m.origX == null) { m.origX = m.homeX; m.origY = m.homeY; }
   if (m.mode !== 'awake') wakeDragon(m, true, true);
   m.roarT = 1.4; m.awakeT = 99;
-  showBanner('龙母醒了！！把蛋搬回窝！她会拍离她最近的机器人——看到红圈就点远处冲刺躲开！', 6, 'danger');
+  showBanner(T('msg.mother'), 6, 'danger');
 }
 
 function knockOut(b, srcX, srcY) {
   const S = G.S;
   if (b.state === 'dizzy' || b.invuln > 0) return false;
-  b.state = 'dizzy'; b.dizzyT = 0; b.hop = null; b.eggRef = null;
+  b.state = 'dizzy'; b.dizzyT = 0; b.path = null; b.eggRef = null;
   const dx = b.x - srcX, dy = b.y - srcY, d = hyp(dx, dy) || 1;
   b.vx = dx / d * 240; b.vy = dy / d * 240;
   S.knockedTotal++;
   SFX.knock();
-  hint('dizzy', '有伙伴被打晕了！让大家走过去碰一下就能马上救回来，不管它的话 8 秒后自己醒。晕倒的不算力气。', 5);
+  hint('dizzy', T('msg.dizzy'), 5);
   return true;
 }
 
@@ -831,8 +974,8 @@ function tryShield() {
   if (S.shields <= 0) return false;
   S.shields--; S.shieldFx = 0.7;
   SFX.shield();
-  floatText(g.x, g.y - 70, S.shields > 0 ? `护盾挡住了！还剩 ${S.shields}` : '护盾挡住了！护盾用完了', '#9fd3ff');
-  hint('shield', '护盾挡住了这一击！回窝会把护盾补满。', 4);
+  floatText(g.x, g.y - 70, S.shields > 0 ? T('msg.shieldBlock', { n: S.shields }) : T('msg.shieldLast'), '#9fd3ff');
+  hint('shield', T('msg.shieldHint'), 4);
   return true;
 }
 
@@ -932,7 +1075,7 @@ function updateDragons(dt) {
         }
         if (d.awakeT <= 0 && !d.attack) {
           d.mode = 'return';
-          if (d.type !== 'mother' || !d.broodTarget) showBanner('龙打了个哈欠，慢吞吞地回去睡了……', 2.5);
+          if (d.type !== 'mother' || !d.broodTarget) showBanner(T('msg.yawn'), 2.5);
         }
       }
       // 不敢进窝
@@ -950,6 +1093,7 @@ function updateDragons(dt) {
       if (dd > 8) { d.x += dx / dd * Math.min(dd, spd * dt); d.y += dy / dd * Math.min(dd, spd * dt); d.facing = dx > 0 ? 1 : -1; d.moving = true; }
       else {
         d.mode = 'sleep'; d.alert = d.type === 'mother' ? 60 : 40; d.facing = -1; d.moving = false; d.broodTarget = null;
+        NAV.dirty = true;
         d.cue55 = d.alert >= 55; d.cue80 = false;
       }
       if (d.type === 'mother' && motherCarry) { wakeDragon(d, true, true); d.roarT = 0.3; d.awakeT = 99; d.enraged = true; }
@@ -1033,7 +1177,7 @@ function updateBats(dt) {
       SFX.bat();
       noiseBurst(b.x, b.y, 48, 760);
       S.ripples.push({ x: b.x, y: b.y, r: 10, maxR: 300, life: 1, max: 1, bat: true });
-      hint('bat', '蝙蝠尖叫了！附近的龙被吵得快醒了。别让任何一个机器人碰到蝙蝠脚下的光圈——踮脚时光圈会变小。', 5.5);
+      hint('bat', T('msg.bat'), 5.5);
     }
   }
 }
@@ -1055,14 +1199,14 @@ function updateBells(dt, st) {
   const r = ringers[Math.random() * ringers.length | 0] || { x: g.x, y: g.y };
   S.bellFx = 1.6; S.bellX = r.x; S.bellY = r.y;
   SFX.bell();
-  floatText(r.x, r.y - 44, '叮～', '#ffe9a8');
+  floatText(r.x, r.y - 44, T('world.bell'), '#ffe9a8');
   for (let i = 0; i < 8; i++) addParticle({ type: 'note', x: r.x, y: r.y - 30, vx: Math.cos(i / 8 * TAU) * 110, vy: Math.sin(i / 8 * TAU) * 80 - 30, g: 0, life: 1.4, max: 1.4, size: 16, color: i % 2 ? '#ffd84a' : '#9fd3ff' });
   for (const d of S.dragons) {
     const dd = hyp(d.x - g.x, d.y - g.y);
     if (d.mode === 'sleep' && dd < 650) d.alert = Math.max(0, d.alert - 25);
     else if (d.mode === 'awake' && dd < 750) d.drowsy = Math.max(d.drowsy, 4);
   }
-  hint('bell', '安眠铃自动响了：附近的龙平静了一些，追你们的龙会犯困变慢。冷却好了它会再响。', 4.5);
+  hint('bell', T('msg.bellHint'), 4.5);
 }
 
 // ---------------- 结束 ----------------
@@ -1086,7 +1230,7 @@ function finishLevel(success) {
     G.run.wakesTotal += S.wakes;
   }
   saveGame();
-  SFX.setMode(success ? 'win' : 'off');
+  SFX.setMode(success ? 'win' : 'off'); SFX.setDawn(false);
   if (success) SFX.clear(); else SFX.fail();
   const result = { success, stars, flags, prev, bonus, earned, coinsGot: S.coinsGot, elapsed, wakes: S.wakes,
     delivered: S.delivered, total: S.eggs.length, armyBefore, armyAfter: S.bots.length };

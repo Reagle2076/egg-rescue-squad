@@ -1,6 +1,6 @@
 'use strict';
 // =============================================================
-// 蛋蛋大盗 v4 · 界面、输入、主循环
+// 救蛋小分队 v5 · 界面、输入、主循环（文字都在 text.js）
 // =============================================================
 const $ = id => document.getElementById(id);
 const screenEl = $('screen');
@@ -18,10 +18,9 @@ function fmtTime(s) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 function starStr(n, total = 3) { return '★'.repeat(n) + '☆'.repeat(Math.max(0, total - n)); }
-const PART_CHAR = { arm: '臂', pad: '垫', shield: '盾', bell: '铃' };
+function partChip(p, extra = '') { return `<span class="part-chip p-${p} ${extra}">${T('partChar.' + p)}</span>`; }
 // 浅色卡片上用的稀有度文字颜色
 const RAR_INK = { normal: '#7a6a55', rare: '#2f6aa8', legendary: '#b8700a' };
-function partChip(p, extra = '') { return `<span class="part-chip p-${p} ${extra}">${PART_CHAR[p]}</span>`; }
 function robotPower(r) { return 1 + r.parts.filter(p => p === 'arm').length; }
 function armySummary(robots) {
   const n = { normal: 0, rare: 0, legendary: 0 }, parts = { arm: 0, pad: 0, shield: 0, bell: 0 };
@@ -60,7 +59,7 @@ const UI = (() => {
     G.phase = 'title';
     G.S = null;
     hudEl.classList.add('hidden');
-    SFX.setMode('calm');
+    SFX.setMode('calm'); SFX.setDawn(false);
     const sv = loadGame();
     const canCont = sv && sv.run.level > 0 && sv.run.level < LEVELS.length;
     const bots = ['round_coral', 'square_mint', 'droplet_yellow', 'hexagon_blue', 'round_orange']
@@ -70,21 +69,22 @@ const UI = (() => {
         <img class="t-dragon" src="assets/dragon_sleeping.png" alt="">
         <div class="t-z">Z<span>z</span><i>z</i></div>
         <div class="title-card">
-          <div class="t-kicker">EGG HEIST · v4</div>
-          <h1>蛋蛋大盗</h1>
-          <p class="t-sub">从两个小机器人开始，趁龙睡着偷蛋回家。<br>每颗蛋孵出一个有名字、有性格的新伙伴，最后凑成十八口的大家庭。</p>
+          <div class="t-kicker">${T('game.kicker')}</div>
+          <h1>${T('game.name')}</h1>
+          <div class="t-en">${T('game.en')}</div>
+          <p class="t-sub">${T('game.sub')}</p>
           <div class="t-btns">
-            ${canCont ? `<button class="btn primary alt" data-act="cont">继续 · 第 ${sv.run.level + 1} 关</button>` : ''}
-            <button class="btn ${canCont ? '' : 'primary'}" data-act="new">${canCont ? '重新开始' : '开始游戏'}</button>
-            <button class="btn" data-act="help">玩法说明</button>
+            ${canCont ? `<button class="btn primary alt" data-act="cont">${T('ui.cont', { n: sv.run.level + 1 })}</button>` : ''}
+            <button class="btn ${canCont ? '' : 'primary'}" data-act="new">${T(canCont ? 'ui.restart' : 'ui.start')}</button>
+            <button class="btn" data-act="help">${T('ui.help')}</button>
           </div>
-          <div class="t-meta">5 个龙穴 · 用鼠标玩</div>
+          <div class="t-meta">${T('game.meta')}</div>
         </div>
         <div class="t-squad">${bots}<img class="t-egg" src="assets/egg_big.png" alt=""></div>
       </div>`, 'title');
     screenEl.querySelector('[data-act=new]').onclick = () => {
       SFX.init(); SFX.click();
-      if (canCont && !window.confirm('重新开始会清空当前进度（机器人、零件、金币、星星），确定吗？')) return;
+      if (canCont && !window.confirm(T('ui.confirmRestart'))) return;
       G.run = newRun(); G.seenHints = new Set(); saveGame();
       intro(0);
     };
@@ -98,44 +98,46 @@ const UI = (() => {
   }
 
   function controlsHTML() {
+    const k = 'ui.keys.';
     return `
       <div class="keys">
-        <div><kbd>点击地面</kbd><span>整群机器人走过去</span></div>
-        <div><kbd>按住拖动</kbd><span>一直跟着鼠标走</span></div>
-        <div><span class="tier sneak">点得近</span><span>踮脚：慢，几乎没声音</span></div>
-        <div><span class="tier walk">点得中等</span><span>正常走</span></div>
-        <div><span class="tier dash">点得远</span><span>冲刺：快，很吵，耗体力</span></div>
-        <div><kbd>P</kbd><kbd>Esc</kbd><span>暂停</span><kbd>M</kbd><span>静音</span></div>
+        <div><kbd>${T(k + 'click')}</kbd><span>${T(k + 'clickD')}</span></div>
+        <div><kbd>${T(k + 'drag')}</kbd><span>${T(k + 'dragD')}</span></div>
+        <div><span class="tier sneak">${T(k + 'near')}</span><span>${T(k + 'nearD')}</span></div>
+        <div><span class="tier walk">${T(k + 'mid')}</span><span>${T(k + 'midD')}</span></div>
+        <div><span class="tier dash">${T(k + 'far')}</span><span>${T(k + 'farD')}</span></div>
+        <div><kbd>P</kbd><kbd>Esc</kbd><span>${T(k + 'pause')}</span><kbd>M</kbd><span>${T(k + 'mute')}</span></div>
       </div>`;
   }
 
   function help() {
     show(`
       <div class="card wide">
-        <h2>怎么玩</h2>
+        <h2>${T('ui.helpTitle')}</h2>
         <div class="help-grid">
           <div class="help-col">
-            <h3>目标</h3>
-            <p>天亮前把每一关所有的蛋搬回<b>窝</b>里。走到蛋旁边大家会自动抬起来，回到窝自动放下。力气够的话，一趟能搬好几颗。</p>
-            <p>每关三颗星：<b>过关</b>、<b>一次没吵醒龙</b>、<b>在目标用时内</b>。</p>
-            <h3>伙伴</h3>
-            <p>每颗蛋孵出一个机器人，跟着你一直到最后：小银蛋孵<b>普通</b>（1 个零件格），金纹蛋孵<b>稀有</b>（2 格），龙纹蛋孵<b>传奇</b>（3 格）。每个机器人力气 1，性格只决定它在队伍里站哪。</p>
+            <h3>${T('ui.helpGoalH')}</h3>
+            <p>${T('ui.helpGoal')}</p>
+            <p>${T('ui.helpStars')}</p>
+            <h3>${T('ui.helpBotsH')}</h3>
+            <p>${T('ui.helpBots')}</p>
           </div>
           <div class="help-col">
-            <h3>操作（只用鼠标）</h3>
+            <h3>${T('ui.helpCtrlH')}</h3>
             ${controlsHTML()}
-            <h3>零件（关卡之间在工坊装）</h3>
+            <h3>${T('ui.helpPartsH')}</h3>
             <div class="part-legend">${PART_ORDER.map(p => `<div>${partChip(p)}<b>${PARTS[p].name}</b><span>${PARTS[p].desc}</span></div>`).join('')}</div>
           </div>
         </div>
-        <div class="btn-row"><button class="btn primary" data-act="back">知道了</button></div>
+        <div class="btn-row"><button class="btn primary" data-act="back">${T('ui.back')}</button></div>
       </div>`);
     screenEl.querySelector('[data-act=back]').onclick = () => { SFX.click(); title(); };
   }
 
   function legendRow(type, count) {
-    const T = EGG_TYPES[type], R = RARITY[T.rarity];
-    return `<div class="egg-row"><img src="assets/${T.img}.png" alt=""><div><b>${T.name} ×${count}</b><span>要 ${T.weight} 点力气 · 孵出<em style="color:${RAR_INK[T.rarity]};font-style:normal;font-weight:900">${R.name}</em>机器人（${R.slots} 个零件格）</span></div></div>`;
+    const E = EGG_TYPES[type], R = RARITY[E.rarity];
+    const rar = `<em style="color:${RAR_INK[E.rarity]};font-style:normal;font-weight:900">${R.name}</em>`;
+    return `<div class="egg-row"><img src="assets/${E.img}.png" alt=""><div><b>${E.name} ×${count}</b><span>${T('ui.eggRow', { w: E.weight, rarity: rar, slots: R.slots })}</span></div></div>`;
   }
 
   // ---------------- 关卡介绍 ----------------
@@ -149,33 +151,33 @@ const UI = (() => {
     const weightAll = L.eggs.reduce((a, e) => a + EGG_TYPES[e[0]].weight, 0);
     show(`
       <div class="card intro">
-        <div class="lvl-num">第 ${L.id} 关 / ${LEVELS.length}</div>
+        <div class="lvl-num">${T('ui.levelNum', { n: L.id, total: LEVELS.length })}</div>
         <h2>${L.name} <small>${L.en}</small></h2>
         <p class="flavor">${L.flavor}</p>
         <div class="goal-row">
-          <div class="goal"><span class="st">★</span>搬回 ${L.eggs.length} 颗蛋<em>过关</em></div>
-          <div class="goal"><span class="st">★</span>不吵醒龙<em>一次都别吵醒</em></div>
-          <div class="goal"><span class="st">★</span>${fmtTime(L.par)} 内<em>目标用时</em></div>
-          <div class="goal time">⏳ ${fmtTime(L.time)}<em>天亮就失败</em></div>
+          <div class="goal"><span class="st">★</span>${T('ui.goalAll', { n: L.eggs.length })}<em>${T('ui.goalAllSub')}</em></div>
+          <div class="goal"><span class="st">★</span>${T('ui.goalQuiet')}<em>${T('ui.goalQuietSub')}</em></div>
+          <div class="goal"><span class="st">★</span>${T('ui.goalFast', { t: fmtTime(L.par) })}<em>${T('ui.goalFastSub')}</em></div>
+          <div class="goal time">⏳ ${fmtTime(L.time)}<em>${T('ui.goalDawn')}</em></div>
         </div>
         <div class="army-strip">
-          <div class="army-top"><span>出发的伙伴</span><b>×${sum.count}</b><span class="pw">力气 <b>${sum.power}</b></span>
-            <span class="pw-note">${sum.power >= weightAll ? '力气够一趟全搬完' : `这关的蛋一共重 ${weightAll}`}</span></div>
+          <div class="army-top"><span>${T('ui.squad')}</span><b>×${sum.count}</b><span class="pw">${T('ui.power')} <b>${sum.power}</b></span>
+            <span class="pw-note">${sum.power >= weightAll ? T('ui.enoughAll') : T('ui.weightAll', { w: weightAll })}</span></div>
           <div class="strip">${G.run.robots.map(r => `<div class="mini-bot-card">${botCanvas(r, 40)}<span>${r.name}</span></div>`).join('')}</div>
         </div>
         <div class="intro-grid">
           <div>
-            <h3>这里的蛋</h3>
-            <div class="egg-legend">${types.map(t => legendRow(t, L.eggs.filter(e => e[0] === t).length)).join('')}</div>
+            <h3>${T('ui.eggsHere')}</h3>
+            <div class="egg-legend">${types.map(tp => legendRow(tp, L.eggs.filter(e => e[0] === tp).length)).join('')}</div>
           </div>
           <div>
-            <h3>${i === 0 ? '怎么玩' : '这一关'}</h3>
-            <ul class="tips">${L.tips.map(t => `<li><b>${t[0]}</b>${t[1]}</li>`).join('')}</ul>
+            <h3>${T(i === 0 ? 'ui.howTo' : 'ui.thisLevel')}</h3>
+            <ul class="tips">${L.tips.map(tp => `<li><b>${tp[0]}</b>${tp[1]}</li>`).join('')}</ul>
           </div>
         </div>
         <div class="btn-row">
-          <button class="btn" data-act="title">回到标题</button>
-          <button class="btn primary" data-act="go">出发！<kbd>Enter</kbd></button>
+          <button class="btn" data-act="title">${T('ui.toTitle')}</button>
+          <button class="btn primary" data-act="go">${T('ui.go')}<kbd>Enter</kbd></button>
         </div>
       </div>`, 'dim');
     paintBots(screenEl, G.run.robots);
@@ -189,8 +191,8 @@ const UI = (() => {
     hudEl.classList.remove('hidden');
     Input.mouse.down = false; Input.press = null;
     const L = G.S.L;
-    if (L.id === 1) showBanner('点一下地面，机器人们就会走过去。点得近是踮脚，点得远是冲刺。', 5.5);
-    else showBanner(`${L.name}：天亮前把 ${L.eggs.length} 颗蛋都搬回窝！`, 3.5);
+    if (L.id === 1) showBanner(T('msg.startFirst'), 5.5);
+    else showBanner(T('msg.start', { level: L.name, n: L.eggs.length }), 3.5);
     refreshStatic();
   }
 
@@ -201,12 +203,12 @@ const UI = (() => {
     Input.mouse.down = false; Input.press = null;
     show(`
       <div class="card">
-        <h2>暂停</h2>
+        <h2>${T('ui.pause')}</h2>
         ${controlsHTML()}
         <div class="btn-row">
-          <button class="btn" data-act="title">回到标题</button>
-          <button class="btn" data-act="restart">重开本关</button>
-          <button class="btn primary" data-act="resume">继续 <kbd>P</kbd></button>
+          <button class="btn" data-act="title">${T('ui.toTitle')}</button>
+          <button class="btn" data-act="restart">${T('ui.restartLevel')}</button>
+          <button class="btn primary" data-act="resume">${T('ui.resume')} <kbd>P</kbd></button>
         </div>
       </div>`, 'dim');
     screenEl.querySelector('[data-act=resume]').onclick = () => { SFX.click(); resume(); };
@@ -221,30 +223,30 @@ const UI = (() => {
     G.phase = 'result';
     hudEl.classList.add('hidden');
     if (r.success) {
-      const labels = [['clear', '过关'], ['quiet', '没吵醒龙'], ['fast', `${fmtTime(L.par)} 内`]];
+      const labels = [['clear', T('ui.starClear')], ['quiet', T('ui.starQuiet')], ['fast', T('ui.starFast', { t: fmtTime(L.par) })]];
       const starsHtml = labels.map(([k, txt], n) => `
         <div class="star-box ${r.flags[k] ? 'on' : ''}"><span class="big-star ${r.flags[k] ? 'on' : ''}" style="--d:${0.25 + n * 0.35}s">★</span><em>${txt}</em></div>`).join('');
       const newBots = G.run.robots.slice(r.armyBefore);
       show(`
         <div class="card result">
-          <div class="lvl-num">第 ${L.id} 关 · ${L.name}</div>
-          <h2>${r.stars === 3 ? '完美！三颗星！' : '蛋都搬回家了！'}</h2>
+          <div class="lvl-num">${T('ui.levelNum', { n: L.id, total: LEVELS.length })} · ${L.name}</div>
+          <h2>${T(r.stars === 3 ? 'ui.resPerfect' : 'ui.resOk')}</h2>
           <div class="stars">${starsHtml}</div>
           <div class="stats">
-            <div><span>用时</span><b>${fmtTime(r.elapsed)}</b><em>目标 ${fmtTime(L.par)}</em></div>
-            <div><span>龙醒了</span><b>${r.wakes}</b><em>次</em></div>
-            <div><span>捡到金币</span><b>+${r.coinsGot}</b><em>${r.bonus ? `新星奖励 +${r.bonus}` : r.prev ? `之前最好 ${starStr(r.prev)}` : ''}</em></div>
-            <div><span>钱包</span><b class="gold">${G.run.coins}</b></div>
+            <div><span>${T('ui.statTime')}</span><b>${fmtTime(r.elapsed)}</b><em>${T('ui.statTarget', { t: fmtTime(L.par) })}</em></div>
+            <div><span>${T('ui.statWakes')}</span><b>${r.wakes}</b><em>${T('ui.statTimes')}</em></div>
+            <div><span>${T('ui.statCoins')}</span><b>+${r.coinsGot}</b><em>${r.bonus ? T('ui.statBonus', { b: r.bonus }) : r.prev ? T('ui.statPrev', { s: starStr(r.prev) }) : ''}</em></div>
+            <div><span>${T('ui.statWallet')}</span><b class="gold">${G.run.coins}</b></div>
           </div>
           ${newBots.length ? `
           <div class="army-grow">
-            <span>新伙伴</span>
+            <span>${T('ui.newFriends')}</span>
             <div class="strip">${newBots.map(b => `<div class="mini-bot-card">${botCanvas(b, 48)}<span>${b.name}</span><em style="color:${RARITY[b.rarity].color}">${RARITY[b.rarity].name} · ${PERSONALITIES[b.personality].name}</em></div>`).join('')}</div>
-            <em>大家庭现在有 ${r.armyAfter} 个机器人</em>
+            <em>${T('ui.familyNow', { n: r.armyAfter })}</em>
           </div>` : ''}
           <div class="btn-row">
-            <button class="btn" data-act="retry">重玩本关</button>
-            <button class="btn primary" data-act="next">${last ? '看结局' : '去工坊 →'}</button>
+            <button class="btn" data-act="retry">${T('ui.retry')}</button>
+            <button class="btn primary" data-act="next">${T(last ? 'ui.toEnding' : 'ui.toShop')}</button>
           </div>
         </div>`, 'dim');
       paintBots(screenEl, G.run.robots);
@@ -255,13 +257,13 @@ const UI = (() => {
     } else {
       show(`
         <div class="card result fail">
-          <div class="lvl-num">第 ${L.id} 关 · ${L.name}</div>
-          <h2>天亮了……</h2>
-          <p class="flavor">龙伸了个懒腰，大家只好溜回家。<br>搬回了 <b>${r.delivered}</b> / ${r.total} 颗蛋。重来时，伙伴和零件都恢复成这一关开始时的样子。</p>
+          <div class="lvl-num">${T('ui.levelNum', { n: L.id, total: LEVELS.length })} · ${L.name}</div>
+          <h2>${T('ui.failTitle')}</h2>
+          <p class="flavor">${T('ui.failText', { d: r.delivered, n: r.total })}</p>
           <p class="fail-tip">${failTip(r)}</p>
           <div class="btn-row">
-            <button class="btn" data-act="title">回到标题</button>
-            <button class="btn primary" data-act="retry">再试一次 <kbd>Enter</kbd></button>
+            <button class="btn" data-act="title">${T('ui.toTitle')}</button>
+            <button class="btn primary" data-act="retry">${T('ui.tryAgain')} <kbd>Enter</kbd></button>
           </div>
         </div>`, 'dim');
       screenEl.querySelector('[data-act=title]').onclick = () => { SFX.click(); title(); };
@@ -271,9 +273,9 @@ const UI = (() => {
 
   function failTip(r) {
     const S = G.S;
-    if (r.wakes >= 2) return '小提示：龙醒了就先躲回窝或蘑菇丛，等它回去睡觉再出来。安眠铃能让它们平静得更快。';
-    if (S.knockedTotal >= 3) return '小提示：晕倒的伙伴不算力气，让大家走过去碰一下就能救回来。';
-    return '小提示：深睡（蓝色大 Z）时可以正常走，只在靠近龙或浅睡时踮脚；力气够的话一趟多搬几颗。';
+    if (r.wakes >= 2) return T('ui.tipWakes');
+    if (S.knockedTotal >= 3) return T('ui.tipKnocked');
+    return T('ui.tipGeneral');
   }
 
   // ---------------- 工坊：用金币给机器人装零件 ----------------
@@ -281,7 +283,7 @@ const UI = (() => {
     G.phase = 'shop';
     G.S = null;
     hudEl.classList.add('hidden');
-    SFX.setMode('calm');
+    SFX.setMode('calm'); SFX.setDawn(false);
     let sel = 'arm';
     const render = () => {
       const run = G.run, sum = armySummary(run.robots);
@@ -291,15 +293,15 @@ const UI = (() => {
         for (let k = 0; k < R.slots; k++) {
           const p = r.parts[k];
           slots.push(p
-            ? `<button class="slot full" data-rid="${r.id}" data-k="${k}" title="点一下拆回仓库">${partChip(p)}<small>${PARTS[p].name}</small></button>`
-            : `<button class="slot empty" data-rid="${r.id}" data-k="${k}" title="装上选中的零件">＋</button>`);
+            ? `<button class="slot full" data-rid="${r.id}" data-k="${k}" title="${T('ui.slotRemove')}">${partChip(p)}<small>${PARTS[p].name}</small></button>`
+            : `<button class="slot empty" data-rid="${r.id}" data-k="${k}" title="${T('ui.slotAdd')}">＋</button>`);
         }
         return `
           <div class="bot-card r-${r.rarity}">
             ${botCanvas(r, 58)}
             <div class="bc-body">
               <div class="bc-name"><b>${r.name}</b><span class="rar" style="color:${RAR_INK[r.rarity]}">${R.name}</span></div>
-              <div class="bc-meta">${PERSONALITIES[r.personality].name} · 力气 ${robotPower(r)}</div>
+              <div class="bc-meta">${T('ui.botMeta', { pers: PERSONALITIES[r.personality].name, power: robotPower(r) })}</div>
               <div class="slots">${slots.join('')}</div>
             </div>
           </div>`;
@@ -310,7 +312,7 @@ const UI = (() => {
           <button class="part-card ${sel === p ? 'sel' : ''}" data-part="${p}">
             ${partChip(p, 'big')}
             <div><b>${P.name}</b><span>${P.desc}</span></div>
-            <div class="pc-right"><em>🪙 ${P.price}</em>${inv ? `<small>仓库 ×${inv}</small>` : ''}</div>
+            <div class="pc-right"><em>🪙 ${P.price}</em>${inv ? `<small>${T('ui.shopDepot', { n: inv })}</small>` : ''}</div>
           </button>`;
       }).join('');
       const L = LEVELS[next];
@@ -318,23 +320,23 @@ const UI = (() => {
         <div class="card shop">
           <div class="shop-head">
             <div>
-              <h2>机器人工坊</h2>
-              <p class="flavor">下一站：<b>第 ${next + 1} 关 · ${L.name}</b>（${L.eggs.length} 颗蛋）</p>
+              <h2>${T('ui.shopTitle')}</h2>
+              <p class="flavor">${T('ui.shopNext', { n: next + 1, name: L.name, eggs: L.eggs.length })}</p>
             </div>
             <div class="wallet">🪙 <b>${run.coins}</b></div>
           </div>
-          <div class="ws-sum">伙伴 <b>${sum.count}</b> · 力气 <b>${sum.power}</b> · 消音垫 ${sum.parts.pad} · 护盾 ${sum.parts.shield} · 安眠铃 ${sum.parts.bell}</div>
+          <div class="ws-sum">${T('ui.shopSum', { count: sum.count, power: sum.power, pad: sum.parts.pad, shield: sum.parts.shield, bell: sum.parts.bell })}</div>
           <div class="ws-grid">
             <div class="bot-list">${cards}</div>
             <div class="part-list">
-              <h3>① 选一个零件</h3>
+              <h3>${T('ui.shopStep1')}</h3>
               ${parts}
-              <p class="ws-help">② 再点机器人身上的「＋」装上。仓库里有就先用仓库的，没有就花金币买。<br>点已经装上的零件，会拆下来放回仓库（不退金币）。</p>
+              <p class="ws-help">${T('ui.shopStep2')}</p>
             </div>
           </div>
           <div class="btn-row">
-            <button class="btn" data-act="title">回到标题</button>
-            <button class="btn primary" data-act="go">出发 → <kbd>Enter</kbd></button>
+            <button class="btn" data-act="title">${T('ui.toTitle')}</button>
+            <button class="btn primary" data-act="go">${T('ui.depart')} <kbd>Enter</kbd></button>
           </div>
         </div>`, 'dim shop-screen');
       paintBots(screenEl, run.robots);
@@ -351,7 +353,7 @@ const UI = (() => {
           if (r.parts.length >= RARITY[r.rarity].slots) return;
           if ((run.inventory[sel] || 0) > 0) { run.inventory[sel]--; SFX.buy(); }
           else if (run.coins >= PARTS[sel].price) { run.coins -= PARTS[sel].price; SFX.buy(); }
-          else { SFX.deny(); showBanner(`金币不够买${PARTS[sel].name}（要 ${PARTS[sel].price}）`, 2); return; }
+          else { SFX.deny(); showBanner(T('msg.poor', { part: PARTS[sel].name, price: PARTS[sel].price }), 2); return; }
           r.parts.push(sel);
         }
         saveGame(); render();
@@ -362,32 +364,32 @@ const UI = (() => {
     render();
   }
 
-  // ---------------- 结局：大家庭合影 ----------------
+  // ---------------- 结局：全家团圆 ----------------
   function ending() {
     G.phase = 'ending';
     hudEl.classList.add('hidden');
-    SFX.setMode('calm');
+    SFX.setMode('calm'); SFX.setDawn(false);
     const run = G.run;
     const total = run.best.reduce((a, b) => a + b, 0);
     const time = run.bestTime.reduce((a, b) => a + b, 0);
     const order = { legendary: 0, rare: 1, normal: 2 };
     const robots = run.robots.slice().sort((a, b) => order[a.rarity] - order[b.rarity]);
-    const msg = total >= 15 ? '传说级大盗！每一关都是三颗星。' : total >= 11 ? '干得漂亮！要不要回去把剩下的星星也拿了？' : '大家平安回家，一个都没少。';
+    const msg = T(total >= 15 ? 'ui.endMsg3' : total >= 11 ? 'ui.endMsg2' : 'ui.endMsg1');
     show(`
       <div class="card ending">
-        <h2>大盗凯旋！</h2>
-        <p class="flavor">从两个小机器人开始，现在是 ${robots.length} 口的大家庭。</p>
+        <h2>${T('ui.endTitle')}</h2>
+        <p class="flavor">${T('ui.endSub', { n: robots.length })}</p>
         <div class="family">${robots.map(r => `<div class="fam ${r.rarity}">${botCanvas(r, r.rarity === 'legendary' ? 64 : 50)}<b>${r.name}</b><span>${r.parts.map(p => partChip(p, 'tiny')).join('') || '&nbsp;'}</span></div>`).join('')}</div>
         <div class="stats">
-          <div><span>总星数</span><b class="gold">${total} / 15</b></div>
-          <div><span>总用时</span><b>${fmtTime(time)}</b><em>各关最好成绩</em></div>
-          <div><span>吵醒龙</span><b>${run.wakesTotal}</b><em>次</em></div>
+          <div><span>${T('ui.endStars')}</span><b class="gold">${total} / 15</b></div>
+          <div><span>${T('ui.endTime')}</span><b>${fmtTime(time)}</b><em>${T('ui.endTimeSub')}</em></div>
+          <div><span>${T('ui.endWakes')}</span><b>${run.wakesTotal}</b><em>${T('ui.statTimes')}</em></div>
         </div>
         <div class="level-stars">${LEVELS.map((L, k) => `<div><span>${L.name}</span><b>${starStr(run.best[k])}</b></div>`).join('')}</div>
         <p class="flavor">${msg}</p>
         <div class="btn-row">
-          <button class="btn" data-act="replay">重玩某一关</button>
-          <button class="btn primary" data-act="title">回到标题</button>
+          <button class="btn" data-act="replay">${T('ui.replayOne')}</button>
+          <button class="btn primary" data-act="title">${T('ui.toTitle')}</button>
         </div>
       </div>`, 'dim');
     paintBots(screenEl, run.robots);
@@ -400,10 +402,10 @@ const UI = (() => {
     G.phase = 'select';
     show(`
       <div class="card">
-        <h2>选一关重玩</h2>
-        <p class="flavor">伙伴和零件都保留。新拿到的星星还有金币奖励。</p>
+        <h2>${T('ui.selectTitle')}</h2>
+        <p class="flavor">${T('ui.selectSub')}</p>
         <div class="sel-grid">${LEVELS.map((L, k) => `<button class="btn sel" data-l="${k}"><b>${L.id}. ${L.name}</b><span>${starStr(G.run.best[k])}</span></button>`).join('')}</div>
-        <div class="btn-row"><button class="btn primary" data-act="back">返回</button></div>
+        <div class="btn-row"><button class="btn primary" data-act="back">${T('ui.backBtn')}</button></div>
       </div>`, 'dim');
     screenEl.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { SFX.click(); shop(+b.dataset.l); });
     screenEl.querySelector('[data-act=back]').onclick = () => { SFX.click(); ending(); };
@@ -452,45 +454,45 @@ const UI = (() => {
     // 警觉
     const a = S.maxAlert;
     set(H.alertFill, 'w', a.toFixed(0) + '%', 'width');
-    let tag = '熟睡', tc = 'tag ok';
-    if (S.anyAwake) { tag = '醒了!!'; tc = 'tag danger pulse'; }
-    else if (a >= 80) { tag = '要醒了!'; tc = 'tag danger'; }
-    else if (a >= 55) { tag = '翻身了'; tc = 'tag warn'; }
-    else if (a >= 25) { tag = '睡得不稳'; tc = 'tag mid'; }
-    set(H.alertTag, 't', tag); set(H.alertTag, 'c', tc, 'class');
+    let tag = 'hud.tagSleep', tc = 'tag ok';
+    if (S.anyAwake) { tag = 'hud.tagAwake'; tc = 'tag danger pulse'; }
+    else if (a >= 80) { tag = 'hud.tagNear'; tc = 'tag danger'; }
+    else if (a >= 55) { tag = 'hud.tagStir'; tc = 'tag warn'; }
+    else if (a >= 25) { tag = 'hud.tagUneasy'; tc = 'tag mid'; }
+    set(H.alertTag, 't', T(tag)); set(H.alertTag, 'c', tc, 'class');
     set(H.alertPill, 'c', 'pill' + (S.anyAwake ? ' danger' : a >= 55 ? ' warn' : ''), 'class');
     const e = S.emitSmooth;
     const lv = e < 1 ? 0 : e < 6 ? 1 : e < 14 ? 2 : e < 28 ? 3 : e < 50 ? 4 : 5;
-    set(H.noiseLbl, 't', '脚步声：' + ['静悄悄', '很轻', '轻', '有点响', '很吵', '超吵!'][lv]);
+    set(H.noiseLbl, 't', T('hud.steps', { s: T('hud.stepNames')[lv] }));
     set(H.noiseBars, 'h', [1, 2, 3, 4, 5].map(k => `<i class="${k <= lv ? (lv >= 4 ? 'r' : lv >= 3 ? 'y' : 'g') : ''}"></i>`).join(''), 'html');
     // 时间、蛋、龙醒
     const elapsed = S.timeMax - S.timeLeft;
-    set(H.lvl, 't', `第${L.id}关 · ${L.name}`);
+    set(H.lvl, 't', T('hud.level', { n: L.id, name: L.name }));
     set(H.timer, 't', fmtTime(S.timeLeft));
     set(H.timer, 'c', S.timeLeft < 30 ? 'low' : '', 'class');
-    set(H.par, 't', S.parMissed ? '已超过目标用时' : `目标还剩 ${fmtTime(S.par - elapsed)}`);
+    set(H.par, 't', S.parMissed ? T('hud.parMissed') : T('hud.parLeft', { t: fmtTime(S.par - elapsed) }));
     set(H.par, 'c', S.parMissed ? 'missed' : '', 'class');
     set(H.timeFill, 'w', (100 * S.timeLeft / S.timeMax).toFixed(1) + '%', 'width');
     set(H.eggs, 't', `${S.delivered}/${S.eggs.length}`);
     set(H.wakes, 't', String(S.wakes));
     const quiet = S.wakes === 0, fast = !S.parMissed;
-    set(H.starsGoal, 'h', `<span class="${S.delivered >= S.eggs.length ? 'on' : ''}">★过关</span><span class="${quiet ? 'on' : 'lost'}">★不吵醒龙</span><span class="${fast ? 'on' : 'lost'}">★目标用时</span>`, 'html');
+    set(H.starsGoal, 'h', `<span class="${S.delivered >= S.eggs.length ? 'on' : ''}">${T('hud.starClear')}</span><span class="${quiet ? 'on' : 'lost'}">${T('hud.starQuiet')}</span><span class="${fast ? 'on' : 'lost'}">${T('hud.starFast')}</span>`, 'html');
     set(H.coins, 't', String(S.over ? G.run.coins : G.run.coins + S.coinsGot));
-    // 军团
+    // 伙伴
     const dz = S.bots.length - st.count;
     const rar = { normal: 0, rare: 0, legendary: 0 };
     for (const b of S.bots) rar[b.data.rarity]++;
     set(H.squadN, 't', '×' + S.bots.length);
     set(H.squadPower, 't', String(st.power));
-    set(H.squadRar, 'h', `<span>普通 ${rar.normal}</span>${rar.rare ? `<span class="r">稀有 ${rar.rare}</span>` : ''}${rar.legendary ? `<span class="l">传奇 ${rar.legendary}</span>` : ''}`, 'html');
-    set(H.squadDizzy, 't', dz ? `${dz} 个晕倒（不算力气）` : '');
+    set(H.squadRar, 'h', `<span>${T('hud.rarNormal', { n: rar.normal })}</span>${rar.rare ? `<span class="r">${T('hud.rarRare', { n: rar.rare })}</span>` : ''}${rar.legendary ? `<span class="l">${T('hud.rarLegend', { n: rar.legendary })}</span>` : ''}`, 'html');
+    set(H.squadDizzy, 't', dz ? T('hud.dizzy', { n: dz }) : '');
     // 搬运
     const W = carriedWeight();
     let lbl, txt, egg = S.carried[0];
     if (S.carried.length) {
-      lbl = `搬运中 · ${S.carried.length} 颗蛋`;
-      txt = st.power >= W * 1.5 ? '力气富余，走得快' : '回窝就会放下';
-      set(H.carryNum, 't', `重 ${W} / 力气 ${st.power}`);
+      lbl = T('hud.carrying', { n: S.carried.length });
+      txt = T(st.power >= W * 1.5 ? 'hud.carryFast' : 'hud.carryHome');
+      set(H.carryNum, 't', T('hud.carryNum', { w: W, p: st.power }));
       set(H.carryFill, 'w', Math.min(100, 100 * W / Math.max(1, st.power)).toFixed(0) + '%', 'width');
       set(H.carryFill, 'c', 'ok', 'class');
     } else {
@@ -498,26 +500,26 @@ const UI = (() => {
       for (const x of S.eggs) if (x.state === 'idle') { const d = hyp(x.x - g.x, x.y - g.y); if (d < bd) { bd = d; best = x; } }
       egg = best;
       if (egg) {
-        lbl = '最近的蛋 · ' + egg.name;
-        txt = st.power >= egg.weight ? `抬得动，孵出${RARITY[egg.rarity].name}` : `还差 ${egg.weight - st.power} 点力气`;
-        set(H.carryNum, 't', `要 ${egg.weight} / 力气 ${st.power}`);
+        lbl = T('hud.nearest', { egg: egg.name });
+        txt = st.power >= egg.weight ? T('hud.canLift', { rarity: RARITY[egg.rarity].name }) : T('hud.short', { n: egg.weight - st.power });
+        set(H.carryNum, 't', T('hud.needNum', { w: egg.weight, p: st.power }));
         set(H.carryFill, 'w', Math.min(100, 100 * st.power / egg.weight).toFixed(0) + '%', 'width');
         set(H.carryFill, 'c', st.power >= egg.weight ? 'ok' : 'low', 'class');
       } else {
-        lbl = '蛋都送到了'; txt = '等它们孵化～';
+        lbl = T('hud.allDone'); txt = T('hud.waitHatch');
         set(H.carryNum, 't', ''); set(H.carryFill, 'w', '0%', 'width');
       }
     }
     if (egg) set(H.carryImg, 's', `assets/${EGG_TYPES[egg.type].img}.png`, 'src');
     set(H.carryLbl, 't', lbl); set(H.carryTxt, 't', txt);
     // 状态
-    const modeTxt = { idle: '停着', sneak: '踮脚', walk: '走', dash: '冲刺' }[g.mode];
-    set(H.skMode, 't', `${modeTxt} · 体力 ${Math.round(100 * g.stamina / g.maxStam)}%`);
+    set(H.skMode, 't', T('hud.modeLine', { mode: T('hud.mode.' + g.mode), p: Math.round(100 * g.stamina / g.maxStam) }));
     set(H.skMode, 'c', 'skill mode-' + g.mode, 'class');
     set(H.skShield, 'c', 'skill shield' + (st.shields > 0 || S.shields > 0 ? '' : ' gone') + (S.shields > 0 ? '' : ' used'), 'class');
-    set(H.skShield, 't', `护盾 ${S.shields}/${st.shields}`);
+    set(H.skShield, 't', T('hud.shield', { n: S.shields, max: st.shields }));
     set(H.skBell, 'c', 'skill bell' + (st.bells > 0 ? '' : ' gone'), 'class');
-    set(H.skBell, 't', S.bellCD > 0 ? `安眠铃 ${Math.ceil(S.bellCD)} 秒` : '安眠铃 就绪');
+    set(H.skBell, 't', S.bellCD > 0 ? T('hud.bellCd', { s: Math.ceil(S.bellCD) }) : T('hud.bellReady'));
+    set(H.skHide, 't', T('hud.hidden'));
     set(H.skHide, 'c', 'skill hide' + (S.hidden ? ' on' : ' gone'), 'class');
   }
 
@@ -533,7 +535,7 @@ window.addEventListener('keydown', e => {
   const k = keyOf(e);
   if (k === 'enter' || k === ' ') e.preventDefault();
   if (e.repeat) return;
-  if (k === 'm') { const m = SFX.toggleMute(); $('btn-mute').classList.toggle('off', m); if (G.phase === 'play') showBanner(m ? '已静音' : '声音已打开', 1.2); return; }
+  if (k === 'm') { const m = SFX.toggleMute(); $('btn-mute').classList.toggle('off', m); if (G.phase === 'play') showBanner(T(m ? 'msg.muted' : 'msg.unmuted'), 1.2); return; }
   if (G.phase === 'play') {
     if (k === 'p' || k === 'escape') UI.pause();
   } else if (G.phase === 'paused') {
@@ -580,6 +582,7 @@ function frame(now) {
 }
 
 (function boot() {
+  applyStaticText();
   const bar = $('load-fill');
   loadImages(p => { if (bar) bar.style.width = (p * 100).toFixed(0) + '%'; }).then(() => {
     $('loading').remove();

@@ -372,7 +372,7 @@ const Render = (() => {
     g.beginPath(); g.roundRect(sx - 30, sy - 22, 60, 30, 6); g.fill();
     g.restore();
     g.fillStyle = '#3a2614'; g.font = 'bold 18px "Microsoft YaHei", "PingFang SC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('家', sx, sy - 7);
+    g.fillText(T('world.home'), sx, sy - 7);
   }
 
   // ---------------- 每帧绘制 ----------------
@@ -404,7 +404,12 @@ const Render = (() => {
 
     // 按 y 排序画实体
     const ents = [];
-    for (const e of S.eggs) if (e.state !== 'done') ents.push({ y: e.y, f: () => drawEgg(e, S, t) });
+    for (const e of S.eggs) {
+      if (e.state === 'done') continue;
+      let ey = e.y;
+      if (e.state === 'carried' && e.crew && e.crew.length) ey = Math.max(...e.crew.map(b => b.y)) + 1;
+      ents.push({ y: ey, f: () => { drawEgg(e, S, t); if (e.state === 'carried') drawCarryHands(e); } });
+    }
     for (const b of S.bots) ents.push({ y: b.y, f: () => drawBot(b, t) });
     for (const d of S.dragons) ents.push({ y: d.y + (d.mode === 'sleep' ? 0 : 40 * d.scale), f: () => drawDragon(d, t) });
     ents.sort((a, b) => a.y - b.y);
@@ -505,7 +510,7 @@ const Render = (() => {
       const d = hyp(w.x - g.x, w.y - g.y);
       tier = d < SNEAK_R ? 'sneak' : d > DASH_R ? 'dash' : 'walk';
     }
-    const txt = tier === 'sneak' ? '踮脚' : tier === 'dash' ? (g.stamina < 0.3 ? '冲刺（没体力）' : '冲刺') : '走';
+    const txt = tier === 'sneak' ? T('world.sneak') : tier === 'dash' ? (g.stamina < 0.3 ? T('world.dashTired') : T('world.dash')) : T('world.walk');
     const col = tier === 'sneak' ? '#9fd3ff' : tier === 'dash' ? '#ff9a5c' : '#f6ead0';
     ctx.font = 'bold 13px "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
@@ -651,7 +656,7 @@ const Render = (() => {
     }
     // 助力臂（两侧的机械小手）
     const nArm = d.parts.filter(p => p === 'arm').length;
-    if (nArm) {
+    if (nArm && !b.eggRef) {
       const swing = Math.sin((b.phase || 0) * 2) * 0.25;
       for (const sg of [-1, 1]) {
         c.save(); c.translate(sg * Ww * 0.46, -Hh * 0.38); c.rotate(sg * (0.5 + swing));
@@ -751,13 +756,13 @@ const Render = (() => {
   }
 
   function drawEgg(e, S, t) {
-    const T = EGG_TYPES[e.type], img = IMG[T.img];
-    const w = T.w, h = T.h, lift = e.lift || 0;
+    const ET = EGG_TYPES[e.type], img = IMG[ET.img];
+    const w = ET.w, h = ET.h, lift = e.lift || 0;
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.beginPath(); ctx.ellipse(e.x, e.y + 2, w * 0.45 * (1 - lift / 60), 6, 0, 0, TAU); ctx.fill();
     const pulse = 0.85 + Math.sin(t * 3 + e.homeX) * 0.15;
     const gr = ctx.createRadialGradient(e.x, e.y - h * 0.45 - lift, 0, e.x, e.y - h * 0.45 - lift, w * 1.2 * pulse);
-    gr.addColorStop(0, T.glow); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    gr.addColorStop(0, ET.glow); gr.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(e.x, e.y - h * 0.45 - lift, w * 1.2 * pulse, 0, TAU); ctx.fill();
     ctx.save();
     ctx.translate(e.x, e.y - lift);
@@ -779,9 +784,9 @@ const Render = (() => {
         const y = e.y + 18;
         ctx.save();
         ctx.globalAlpha = clamp((360 - dl) / 80, 0, 1);
-        pill(e.x, y, `需 ${e.weight} 力`, ok ? '#2f6b4f' : '#7a2f36', ok ? '#bff5d8' : '#ffd0d4');
+        pill(e.x, y, T('world.need', { w: e.weight }), ok ? '#2f6b4f' : '#7a2f36', ok ? '#bff5d8' : '#ffd0d4');
         const R = RARITY[e.rarity];
-        pill(e.x, y + 21, `孵出${R.name}`, 'rgba(20,14,24,0.85)', R.color, 11);
+        pill(e.x, y + 21, T('world.hatch', { r: R.name }), 'rgba(20,14,24,0.85)', R.color, 11);
         ctx.restore();
       }
     }
@@ -830,7 +835,7 @@ const Render = (() => {
       }
       ctx.fillStyle = '#f6ead0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.font = 'bold 15px "Microsoft YaHei", sans-serif'; ctx.fillText(String(g.power), cx, cy - 3);
-      ctx.font = 'bold 9px "Microsoft YaHei", sans-serif'; ctx.fillText('力气', cx, cy + 9);
+      ctx.font = 'bold 9px "Microsoft YaHei", sans-serif'; ctx.fillText(T('world.gatePower'), cx, cy + 9);
       ctx.restore();
     }
   }
@@ -974,7 +979,7 @@ const Render = (() => {
     ctx.fillStyle = calm ? '#8a7a5a' : '#ffe08a';
     ctx.beginPath(); ctx.arc(0, 18, 3.2, 0, TAU); ctx.fill();
     ctx.restore();
-    if (b.alarm > 0) label(b.x, fy - 26, '吱吱!!', '#ff7a7a', 15);
+    if (b.alarm > 0) label(b.x, fy - 26, T('world.batShriek'), '#ff7a7a', 15);
   }
 
   function drawParticles(S) {
@@ -1010,7 +1015,7 @@ const Render = (() => {
     }
   }
 
-  function drawDragonUI(S, t) {
+  function drawDragonUI(S, tt) {
     const g = S.group;
     for (const d of S.dragons) {
       const top = d.mode === 'sleep' ? d.y - 518 * d.scale * 0.42 : d.y - 603 * d.scale * 0.45;
@@ -1022,17 +1027,17 @@ const Render = (() => {
           ctx.beginPath(); ctx.roundRect(x - 3, y - 3, bw + 6, 14, 7); ctx.fill(); ctx.stroke();
           ctx.fillStyle = alertColor(d.alert);
           ctx.beginPath(); ctx.roundRect(x, y, Math.max(4, bw * d.alert / 100), 8, 4); ctx.fill();
-          if (d.label) label(d.x, y - 14, d.label + (d.cycle ? (d.light ? ' · 浅睡' : ' · 深睡') : ''), d.type === 'mother' ? '#ffb86b' : '#ffd0d4', 13);
-          else if (d.cycle) label(d.x, y - 14, d.light ? '浅睡' : '深睡', d.light ? '#ffd166' : '#9fd3ff', 13);
+          if (d.label) label(d.x, y - 14, d.label + (d.cycle ? ' · ' + T(d.light ? 'world.lightSleep' : 'world.deepSleep') : ''), d.type === 'mother' ? '#ffb86b' : '#ffd0d4', 13);
+          else if (d.cycle) label(d.x, y - 14, T(d.light ? 'world.lightSleep' : 'world.deepSleep'), d.light ? '#ffd166' : '#9fd3ff', 13);
         }
-        if (d.alert >= 55) bubble(d.x - 626 * d.scale * 0.22, top + 20, d.alert >= 80 ? '!?' : '?', d.alert >= 80 ? '#f25c66' : '#f9d95c', t);
+        if (d.alert >= 55) bubble(d.x - 626 * d.scale * 0.22, top + 20, d.alert >= 80 ? '!?' : '?', d.alert >= 80 ? '#f25c66' : '#f9d95c', tt);
       } else if (d.mode === 'awake') {
-        if (d.roarT > 0) bubble(d.x, top, '吼!!', '#f25c66', t);
-        else if (!d.visible) bubble(d.x, top, '?', '#f9d95c', t);
-        if (d.drowsy > 0) label(d.x, top - 30, 'Zzz…犯困', '#9fd3ff', 14);
-        if (d.type === 'mother') label(d.x, top - 8, '龙母', '#ffb86b', 15);
+        if (d.roarT > 0) bubble(d.x, top, T('world.roar'), '#f25c66', tt);
+        else if (!d.visible) bubble(d.x, top, '?', '#f9d95c', tt);
+        if (d.drowsy > 0) label(d.x, top - 30, T('world.drowsy'), '#9fd3ff', 14);
+        if (d.type === 'mother') label(d.x, top - 8, T('world.mother'), '#ffb86b', 15);
       } else if (d.mode === 'return') {
-        label(d.x, top, '哈欠~', '#cfc3e8', 14);
+        label(d.x, top, T('world.yawn'), '#cfc3e8', 14);
       }
     }
   }
@@ -1050,9 +1055,34 @@ const Render = (() => {
     ctx.restore();
   }
 
-  // 整群的提示：护盾层数、护盾特效、冲刺体力
-  function drawGroupUI(S, t) {
+  // 抬蛋的伸手托着蛋（装了助力臂的用机械臂）
+  function drawCarryHands(e) {
+    if (!e.crew || (e.lift || 0) < 14) return;
+    const by = e.y - e.lift;
+    for (const b of e.crew) {
+      if (b.state === 'dizzy') continue;
+      const metal = b.data.parts.includes('arm');
+      const top = b.y - (b.hopZ || 0);
+      for (const sg of [-1, 1]) {
+        const sx = b.x + sg * 11, sy = top - 22;
+        const hx = lerp(b.x, e.x, 0.3) + sg * 6, hy = by - 2;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#2a2328'; ctx.lineWidth = metal ? 6.5 : 5;
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(hx, hy); ctx.stroke();
+        ctx.strokeStyle = metal ? '#b8b0a8' : '#efe3c8'; ctx.lineWidth = metal ? 4 : 2.6;
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(hx, hy); ctx.stroke();
+        ctx.fillStyle = metal ? '#d9d2c8' : '#f6ead0'; ctx.strokeStyle = '#2a2328'; ctx.lineWidth = 1.3;
+        ctx.beginPath(); ctx.arc(hx, hy, metal ? 4.2 : 3.4, 0, TAU); ctx.fill(); ctx.stroke();
+      }
+    }
+  }
+
+  // 整群的提示：护盾层数、护盾特效、冲刺体力、追赶的「等等我！」
+  function drawGroupUI(S, tt) {
     const g = S.group;
+    for (const b of S.bots) {
+      if (b.path && b.state !== 'dizzy' && !b.eggRef && hyp(b.x - g.x, b.y - g.y) > 110) label(b.x, b.y - 52, T('world.waitForMe'), '#ffd84a', 13);
+    }
     // 这群机器人最上面的位置
     let top = g.y;
     for (const b of S.bots) if (b.state !== 'dizzy' && b.y < top) top = b.y;
@@ -1108,7 +1138,7 @@ const Render = (() => {
     ctx.beginPath(); ctx.moveTo(32, 0); ctx.lineTo(22, -9); ctx.lineTo(22, 9); ctx.closePath(); ctx.fill();
     ctx.restore();
     ctx.fillStyle = '#e9fff5'; ctx.font = 'bold 15px "Microsoft YaHei", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('家', x, y + 1);
+    ctx.fillText(T('world.home'), x, y + 1);
   }
 
   function drawMinimap(S, t) {

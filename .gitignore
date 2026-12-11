@@ -1,0 +1,8 @@
+# 试玩录屏太大，不入库
+*.mp4
+# 本地备份，和 v3、v4 标签内容一样
+版本留档/
+# 系统文件
+Thumbs.db
+desktop.ini
+.DS_Store

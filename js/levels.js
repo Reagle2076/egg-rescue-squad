@@ -5,42 +5,43 @@
 // blocks = 实心石墙 [x,y,w,h]；gates = 需要力气才能推开的石门
 // =============================================================
 
+// 文字（名字、说明）都在 text.js 里，这里用 getter 取，方便以后切换语言
+
 // 稀有度：只影响零件格和长相，基础力气都是 1
 const RARITY = {
-  normal:    { name: '普通', slots: 1, color: '#d9ccb4' },
-  rare:      { name: '稀有', slots: 2, color: '#bcd7f2' },
-  legendary: { name: '传奇', slots: 3, color: '#ffd166' },
+  normal:    { slots: 1, color: '#d9ccb4', get name() { return T('rarity.normal'); } },
+  rare:      { slots: 2, color: '#bcd7f2', get name() { return T('rarity.rare'); } },
+  legendary: { slots: 3, color: '#ffd166', get name() { return T('rarity.legendary'); } },
 };
 
 // 零件：关卡之间在工坊装，可叠加、可拆（拆下回仓库，不退钱）
-const PARTS = {
-  arm:    { name: '助力臂', price: 10, short: '力气 +1',     desc: '这个机器人力气 +1' },
-  pad:    { name: '消音垫', price: 8,  short: '脚步 -8%',    desc: '全队脚步声 -8%（最多减到一半）' },
-  shield: { name: '护盾',   price: 12, short: '护盾 +1',     desc: '每关给全队 1 层护盾，挡一次龙火或龙爪；回窝补满' },
-  bell:   { name: '安眠铃', price: 12, short: '自动安眠',    desc: '每 20 秒自动响一次（附近有龙开始警觉时才响）：睡着的龙警觉 -25，追你的龙犯困变慢 4 秒。装多个轮流响' },
-};
 const PART_ORDER = ['arm', 'pad', 'shield', 'bell'];
+const PART_PRICE = { arm: 10, pad: 8, shield: 12, bell: 12 };
+const PARTS = {};
+for (const p of PART_ORDER) {
+  PARTS[p] = {
+    price: PART_PRICE[p],
+    get name() { return T(`parts.${p}.name`); },
+    get short() { return T(`parts.${p}.short`); },
+    get desc() { return T(`parts.${p}.desc`); },
+  };
+}
 
 // 性格：只决定在群里站哪、怎么动，不影响玩法
-const PERSONALITIES = {
-  timid:   { name: '胆小',   desc: '总挤在中间' },
-  curious: { name: '好奇',   desc: '爱往边上溜达，东张西望' },
-  eager:   { name: '急性子', desc: '冲在最前面' },
-  sleepy:  { name: '慢吞吞', desc: '落在后面' },
-};
 const PERSONALITY_ORDER = ['timid', 'curious', 'eager', 'sleepy'];
-
-const NAME_POOL = ['豆豆', '团子', '布丁', '年糕', '汤圆', '麻薯', '螺丝', '齿轮', '小钉', '发条', '弹簧', '铆钉',
-  '啾啾', '嘟嘟', '咕咕', '叮当', '小灯', '灯泡', '电池', '插头', '芝麻', '花生', '栗子', '核桃', '饭团', '包子',
-  '馒头', '小满', '阿福', '来福', '小七', '十一', '波波', '皮皮', '米米', '球球', '圆圆', '方方', '点点', '毛毛'];
+const PERSONALITIES = {};
+for (const p of PERSONALITY_ORDER) {
+  PERSONALITIES[p] = { get name() { return T(`pers.${p}.name`); }, get desc() { return T(`pers.${p}.desc`); } };
+}
 
 // 每颗蛋孵 1 个机器人，蛋的种类决定稀有度
 const EGG_TYPES = {
-  small:  { name: '小银蛋',     img: 'egg_small',  weight: 2, rarity: 'normal',    r: 20, w: 40, h: 55, glow: 'rgba(120,240,255,0.38)', dot: '#bfe9f0' },
-  big:    { name: '金纹蛋',     img: 'egg_big',    weight: 3, rarity: 'rare',      r: 26, w: 54, h: 72, glow: 'rgba(250,210,90,0.45)', dot: '#f2c94c' },
-  dragon: { name: '龙纹蛋',     img: 'egg_dragon', weight: 5, rarity: 'legendary', r: 32, w: 64, h: 85, glow: 'rgba(105,240,255,0.55)', dot: '#59e0e8' },
-  mother: { name: '龙母的龙纹蛋', img: 'egg_dragon', weight: 8, rarity: 'legendary', r: 38, w: 78, h: 103, glow: 'rgba(255,180,80,0.65)', dot: '#ff9f43' },
+  small:  { img: 'egg_small',  weight: 2, rarity: 'normal',    r: 20, w: 40, h: 55, glow: 'rgba(120,240,255,0.38)', dot: '#bfe9f0' },
+  big:    { img: 'egg_big',    weight: 3, rarity: 'rare',      r: 26, w: 54, h: 72, glow: 'rgba(250,210,90,0.45)', dot: '#f2c94c' },
+  dragon: { img: 'egg_dragon', weight: 5, rarity: 'legendary', r: 32, w: 64, h: 85, glow: 'rgba(105,240,255,0.55)', dot: '#59e0e8' },
+  mother: { img: 'egg_dragon', weight: 8, rarity: 'legendary', r: 38, w: 78, h: 103, glow: 'rgba(255,180,80,0.65)', dot: '#ff9f43' },
 };
+for (const k in EGG_TYPES) Object.defineProperty(EGG_TYPES[k], 'name', { get() { return T('eggs.' + k); } });
 
 // 可复现的伪随机
 function seeded(seed) {
@@ -60,8 +61,7 @@ function cluster(seed, x, y, n, spread, v = 1) {
 const LEVELS = [
   // ------------------------------------------------------------------ 1
   {
-    id: 1, name: '苔藓小窝', en: 'Moss Hollow',
-    flavor: '你只有两个小机器人。一条老龙在苔藓洞里打呼噜——把两颗小银蛋偷回窝，孵出新伙伴。',
+    id: 1,
     w: 1500, h: 880, time: 150, par: 75, cycles: false, dragonSpeed: 118,
     nest: { x: 230, y: 440, r: 110 },
     dragons: [{ x: 1120, y: 330, scale: 0.5, hear: 0.85 }],
@@ -71,17 +71,10 @@ const LEVELS = [
     walls: [], blocks: [], gates: [], bats: [],
     coins: [...cluster(11, 700, 330, 5, 55), ...cluster(12, 960, 560, 4, 40), ...cluster(13, 1290, 420, 6, 55),
             ...cluster(14, 340, 730, 3, 35), ...cluster(15, 800, 790, 3, 40)],
-    tips: [
-      ['走路', '点一下地面，机器人们就走过去；按住拖动，就一直跟着鼠标'],
-      ['快慢', '点得离它们近是踮脚（几乎没声音），点得远是冲刺（很吵）'],
-      ['搬蛋', '走到蛋旁边自动抬起来，回到窝自动放下孵化'],
-      ['过关', '天亮前把所有蛋搬回窝。不吵醒龙、用时短，星星更多'],
-    ],
   },
   // ------------------------------------------------------------------ 2
   {
-    id: 2, name: '金币回廊', en: 'Coin Gallery',
-    flavor: '龙睡在一地金币上。右上角有个石门封住的宝库，里面是一颗金纹蛋。',
+    id: 2,
     w: 2200, h: 1250, time: 180, par: 105, cycles: false, dragonSpeed: 130,
     nest: { x: 270, y: 1000, r: 115 },
     dragons: [{ x: 1400, y: 520, scale: 0.62, hear: 1 }, { x: 1980, y: 1060, scale: 0.45, hear: 0.9 }],
@@ -99,17 +92,10 @@ const LEVELS = [
     coins: [...cluster(21, 1300, 760, 8, 80), ...cluster(22, 1520, 330, 8, 80), ...cluster(23, 900, 760, 6, 90),
             ...cluster(24, 820, 240, 4, 60), ...cluster(25, 960, 1120, 4, 60), [1420, 830, 5], [1160, 470, 5], [1990, 860, 3],
             [2100, 100, 5], [1980, 210, 5]],
-    tips: [
-      ['石门', '石门上写着要多少力气。大家一起顶上去就能推开（会有点吵）'],
-      ['金纹蛋', '金纹蛋孵出稀有机器人，能装 2 个零件'],
-      ['一趟多颗', '力气够的话，抬着蛋再去碰另一颗，就能一趟一起搬回去'],
-      ['金币地毯', '金黄色的地面踩上去噪音翻倍；绿色苔藓噪音减半'],
-    ],
   },
   // ------------------------------------------------------------------ 3
   {
-    id: 3, name: '蝙蝠钟乳洞', en: 'Bat Grotto',
-    flavor: '龙睡得时深时浅，蝙蝠举着小灯巡逻。右下角石门后面，藏着一颗龙纹蛋。',
+    id: 3,
     w: 2400, h: 1400, time: 210, par: 135, cycles: true, dragonSpeed: 135,
     nest: { x: 240, y: 700, r: 115 },
     dragons: [{ x: 1120, y: 330, scale: 0.55 }, { x: 1960, y: 1010, scale: 0.62 }],
@@ -132,24 +118,17 @@ const LEVELS = [
     coins: [...cluster(31, 800, 330, 4, 60), ...cluster(32, 900, 1060, 5, 70), ...cluster(33, 1360, 700, 4, 60),
             ...cluster(34, 1720, 380, 4, 60), ...cluster(35, 1620, 1220, 4, 60), [1250, 520, 5], [2300, 560, 3],
             [2150, 1300, 5], [2290, 1180, 5]],
-    tips: [
-      ['深睡/浅睡', 'Z 又大又蓝 = 深睡，放心走；Z 变小变黄 = 浅睡，最好停下'],
-      ['蝙蝠', '队伍里任何一个碰到蝙蝠的光圈都会被发现'],
-      ['蘑菇丛', '躲进发光蘑菇丛：噪音大减，醒着的龙也看不见你'],
-      ['龙纹蛋', '龙纹蛋孵出传奇机器人，能装 3 个零件'],
-    ],
   },
   // ------------------------------------------------------------------ 4
   {
-    id: 4, name: '熔岩双桥', en: 'Twin Lava Bridges',
-    flavor: '熔岩河把洞穴切成三块，只有吱嘎作响的木桥能过去。左下角的宝库要全队一起才推得开。',
+    id: 4,
     w: 2600, h: 1500, time: 240, par: 165, cycles: true, dragonSpeed: 135,
     nest: { x: 270, y: 760, r: 115 },
     walls: [[1100, 0, 100, 280], [1100, 380, 100, 640], [1100, 1120, 100, 380], [1200, 720, 650, 80], [1950, 720, 650, 80]],
     blocks: [[46, 1230, 150, 40], [306, 1230, 114, 40], [420, 1230, 40, 224]],
     gates: [{ x: 196, y: 1230, w: 110, h: 40, power: 9 }],
     dragons: [
-      { x: 1480, y: 320, scale: 0.5, hear: 1.35, label: '浅眠龙' },
+      { x: 1480, y: 320, scale: 0.5, hear: 1.35, label: 'light' },
       { x: 1820, y: 1190, scale: 0.6 },
       { x: 2320, y: 380, scale: 0.55 },
     ],
@@ -170,21 +149,14 @@ const LEVELS = [
     coins: [...cluster(41, 720, 500, 4, 60), ...cluster(42, 800, 1100, 4, 60), ...cluster(43, 1700, 330, 5, 60),
             ...cluster(44, 1600, 1250, 6, 70), ...cluster(45, 2200, 1100, 5, 70), [1270, 330, 5], [2300, 600, 5],
             [130, 1400, 5], [350, 1420, 5]],
-    tips: [
-      ['熔岩', '熔岩河过不去，只能走木桥；木桥嘎吱响，过桥记得踮脚'],
-      ['浅眠龙', '头顶标着「浅眠」的龙耳朵特别灵'],
-      ['宝库', '左下角石门要 9 点力气——全队都清醒才推得开'],
-      ['零件', '护盾和安眠铃在这关很有用，别忘了在工坊装上'],
-    ],
   },
   // ------------------------------------------------------------------ 5
   {
-    id: 5, name: '龙母之巢', en: "Mother's Nest",
-    flavor: '最深处，龙母守着一颗巨大的龙纹蛋。一搬起来她就会醒——带着全队冲回窝！',
+    id: 5,
     w: 2800, h: 1600, time: 300, par: 210, cycles: true, dragonSpeed: 135,
     nest: { x: 290, y: 1320, r: 120 },
     dragons: [
-      { x: 2420, y: 380, scale: 0.95, hear: 0.8, hearR: 620, type: 'mother', label: '龙母' },
+      { x: 2420, y: 380, scale: 0.95, hear: 0.8, hearR: 620, type: 'mother', label: 'mother' },
       { x: 1250, y: 820, scale: 0.55 },
       { x: 1920, y: 1240, scale: 0.55 },
     ],
@@ -204,11 +176,15 @@ const LEVELS = [
     ],
     coins: [...cluster(51, 1000, 450, 5, 60), ...cluster(52, 760, 1250, 4, 60), ...cluster(53, 1500, 1300, 5, 70),
             ...cluster(54, 1900, 500, 4, 50), ...cluster(55, 1150, 1120, 4, 60), [2350, 720, 5], [2520, 560, 5], [1560, 680, 3]],
-    tips: [
-      ['龙母', '龙母的龙纹蛋要 8 点力气。一搬起来龙母就会醒，一路追你'],
-      ['红圈', '她会拍离她最近的机器人——看到地上的红圈就点远处冲刺躲开'],
-      ['护盾', '护盾能挡住龙母的一拍'],
-      ['传奇', '这颗蛋会孵出一个戴皇冠的传奇机器人'],
-    ],
   },
 ];
+
+// 每关的名字、简介、提示从 text.js 取
+for (const L of LEVELS) {
+  Object.defineProperties(L, {
+    name: { get() { return T(`levels.${L.id}.name`); } },
+    en: { get() { return T(`levels.${L.id}.en`); } },
+    flavor: { get() { return T(`levels.${L.id}.flavor`); } },
+    tips: { get() { return T(`levels.${L.id}.tips`); } },
+  });
+}

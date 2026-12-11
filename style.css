@@ -142,6 +142,7 @@ kbd { display: inline-block; font-family: var(--cn); font-size: 0.82em; font-wei
 .title-card { position: relative; z-index: 2; max-width: 520px; background: rgba(245, 232, 205, 0.97); color: var(--ink); border: 3px solid var(--ink); border-radius: 30px 24px 32px 22px / 24px 30px 22px 32px; padding: 30px 34px 26px; box-shadow: 10px 12px 0 rgba(10,6,14,0.75); transform: rotate(-1deg); animation: pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1); }
 .t-kicker { font-size: 12px; font-weight: 900; letter-spacing: 0.16em; color: #b0573a; }
 .title-card h1 { font-family: var(--fun); font-weight: 400; font-size: 76px; line-height: 1.05; margin: 6px 0 10px; color: var(--ink); text-shadow: 4px 4px 0 #f2c14e; }
+.t-en { font-family: var(--fun); font-size: 22px; color: #b0573a; margin: -6px 0 8px; letter-spacing: 0.04em; }
 .t-sub { font-size: 15px; line-height: 1.7; color: #4a3a2e; }
 .t-btns { display: flex; gap: 12px; margin: 22px 0 12px; flex-wrap: wrap; }
 .t-meta { font-size: 12.5px; color: #8d7059; font-weight: 700; }

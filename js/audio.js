@@ -79,16 +79,24 @@ const SFX = (() => {
   }
 
   // ---------------- 背景音乐（按状态切换）----------------
+  // calm：菜单里的八音盒；sneak：关卡里的潜行音乐；tense：龙快醒了；chase：龙醒了
   const MELODY = [76, 0, 79, 0, 81, 0, 79, 76, 74, 0, 72, 0, 74, 0, 0, 0,
                   76, 0, 79, 0, 84, 0, 81, 79, 76, 0, 74, 0, 72, 0, 0, 0,
                   72, 0, 74, 76, 79, 0, 76, 0, 74, 0, 72, 69, 72, 0, 0, 0,
                   69, 0, 72, 0, 74, 0, 76, 74, 72, 0, 69, 0, 67, 0, 0, 0];
   const CALM_BASS = [48, 45, 41, 43, 48, 45, 41, 43];
   const CHASE_BASS = [45, 45, 57, 45, 48, 45, 52, 50];
+  // 潜行：一下一下踮着脚走的低音 + 偶尔的拨弦
+  const SNEAK_BASS = [45, 0, 45, 0, 48, 0, 47, 0, 45, 0, 45, 0, 52, 0, 50, 0,
+                      45, 0, 45, 0, 48, 0, 47, 0, 44, 0, 44, 0, 47, 0, 45, 0];
+  const SNEAK_PLUCK = [0, 0, 0, 72, 0, 0, 0, 0, 0, 0, 0, 76, 0, 0, 74, 0,
+                       0, 0, 0, 72, 0, 0, 69, 0, 0, 0, 0, 71, 0, 0, 0, 0];
+  let dawn = false;
 
   function schedule() {
     if (!ac || mode === 'off') { if (ac) nextT = Math.max(nextT, ac.currentTime + 0.05); return; }
-    const stepDur = mode === 'chase' ? 0.19 : mode === 'tense' ? 0.31 : 0.34;
+    let stepDur = mode === 'chase' ? 0.19 : mode === 'tense' ? 0.22 : mode === 'sneak' ? 0.27 : 0.34;
+    if (dawn && (mode === 'sneak' || mode === 'tense')) stepDur *= 0.85;
     while (nextT < ac.currentTime + 0.18) {
       playStep(step, nextT, stepDur);
       nextT += stepDur;
@@ -106,11 +114,17 @@ const SFX = (() => {
       }
       if (s % 8 === 0) tone(mtof(CALM_BASS[(s / 8 | 0) % 8] - 12), 2.4, { at: t, type: 'sine', vol: 0.06, attack: 0.08, bus: musicBus });
       if (Math.random() < 0.025) drip(t + Math.random() * 0.2);
-    } else if (mode === 'tense') {
-      if (s % 8 === 0) { thump(t, 0.16); thump(t + 0.2, 0.11); }
-      const n = MELODY[s % MELODY.length];
-      if (n && s % 2 === 0) tone(mtof(n - 1), 0.7, { at: t, type: 'sine', vol: 0.035, bus });
-      if (s % 16 === 0) tone(mtof(40), 2.8, { at: t, type: 'triangle', vol: 0.05, attack: 0.3, bus: musicBus });
+    } else if (mode === 'sneak' || mode === 'tense') {
+      const tense = mode === 'tense';
+      const b = SNEAK_BASS[s % SNEAK_BASS.length];
+      if (b) tone(mtof(b - 12), 0.22, { at: t, type: 'triangle', vol: tense ? 0.09 : 0.075, bus: musicBus });
+      if (tense && !b && s % 2 === 1) tone(mtof(SNEAK_BASS[(s - 1) % SNEAK_BASS.length] - 12), 0.12, { at: t, type: 'triangle', vol: 0.04, bus: musicBus });
+      const p = SNEAK_PLUCK[s % SNEAK_PLUCK.length];
+      if (p) tone(mtof(p), 0.2, { at: t, type: 'triangle', vol: 0.032, bus });
+      // 滴答
+      if (s % (dawn ? 1 : 4) === 0) noise(0.03, { at: t, filter: 'highpass', f: 6500, vol: dawn ? 0.03 : 0.016, bus: musicBus });
+      if (s % 32 === 0) tone(mtof(33), 3.2, { at: t, type: 'sine', vol: 0.035, attack: 0.4, bus: musicBus });
+      if (tense && s % 8 === 0) { thump(t, 0.15); thump(t + 0.18, 0.1); }
     } else if (mode === 'chase') {
       if (s % 4 === 0) thump(t, 0.22);
       if (s % 8 === 4) noise(0.12, { at: t, filter: 'bandpass', f: 1800, q: 0.7, vol: 0.09, bus: musicBus });
@@ -128,10 +142,18 @@ const SFX = (() => {
     tone(f, 0.12, { at: t, slide: f * 0.45, type: 'sine', vol: 0.05, bus: ambBus });
   }
 
+  // 换音乐时淡出再淡入，不要一下子硬切
   function setMode(m) {
     if (m === mode) return;
     mode = m;
+    if (ac && musicBus) {
+      const t0 = ac.currentTime;
+      musicBus.gain.cancelScheduledValues(t0);
+      musicBus.gain.setTargetAtTime(0.03, t0, 0.08);
+      musicBus.gain.setTargetAtTime(0.3, t0 + 0.35, 0.3);
+    }
   }
+  function setDawn(v) { dawn = !!v; }
 
   function toggleMute() {
     muted = !muted;
@@ -142,7 +164,7 @@ const SFX = (() => {
 
   // ---------------- 音效 ----------------
   const api = {
-    init, setMode, toggleMute,
+    init, setMode, setDawn, toggleMute,
     get muted() { return muted; },
     step(kind) {
       if (kind === 'sneak') tone(380 + Math.random() * 60, 0.05, { type: 'triangle', vol: 0.012 });
@@ -193,6 +215,7 @@ const SFX = (() => {
       tone(1320, 0.35, { type: 'sine', vol: 0.05, delay: 0.05 });
       noise(0.2, { filter: 'highpass', f: 4000, vol: 0.05 });
     },
+    deliver() { [79, 84, 88].forEach((n, i) => tone(mtof(n), 0.25, { type: 'triangle', vol: 0.08, delay: i * 0.07 })); tone(mtof(91), 0.5, { type: 'sine', vol: 0.05, delay: 0.21 }); },
     goal() { [72, 79, 84].forEach((n, i) => tone(mtof(n), 0.3, { type: 'sine', vol: 0.07, delay: i * 0.1 })); },
   };
   return api;
