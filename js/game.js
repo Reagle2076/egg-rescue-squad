@@ -18,7 +18,7 @@ const SHAPES = ['round', 'square', 'droplet', 'hexagon'];
 const COLORS = ['coral', 'mint', 'yellow', 'blue', 'orange'];
 
 function loadImages(onProgress) {
-  const names = ['dragon_awake', 'dragon_sleeping', 'egg_small', 'egg_big', 'egg_dragon'];
+  const names = ['dragon_awake', 'dragon_sleeping', 'mother_awake', 'mother_sleeping', 'egg_small', 'egg_big', 'egg_dragon'];
   for (const s of SHAPES) for (const c of COLORS) names.push(`bot_${s}_${c}`);
   let done = 0;
   return Promise.all(names.map(n => new Promise(res => {
@@ -336,6 +336,8 @@ function update(dt) {
   g.dashing = dashing;
   g.mode = !moving ? 'idle' : g.tier === 'sneak' ? 'sneak' : dashing ? 'dash' : 'walk';
   if (wantDash && !dashing && g.stamina <= 0.05) hint('stamina', T('msg.tired'), 3.5);
+  // 第一次看到脚下的体力条时说明一次（等别的提示播完再说，不抢）
+  if (g.stamina < g.maxStam * 0.85 && bannerT <= 0) hint('staminaBar', T('msg.staminaBar'), 6);
 
   let spd = BASE_SPD * (g.mode === 'sneak' ? 0.45 : g.mode === 'dash' ? 1.65 : 1);
   const W = carriedWeight();

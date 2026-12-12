@@ -10,7 +10,7 @@ const TEXT = {
   zh: {
     game: {
       name: '救蛋小分队', en: 'Egg Rescue Squad', title: '救蛋小分队 · Egg Rescue Squad',
-      kicker: 'EGG RESCUE SQUAD · v5',
+      kicker: 'EGG RESCUE SQUAD · v6',
       sub: '龙把我们的蛋偷走了！趁它睡着，把蛋一颗颗救回家。<br>每颗蛋都会孵出一个有名字、有性格的新伙伴，最后凑成十八口的大家庭。',
       meta: '5 个龙穴 · 用鼠标玩',
     },
@@ -89,7 +89,8 @@ const TEXT = {
     // 游戏里的提示
     msg: {
       allDizzy: '大家都晕倒了！等一会儿，它们会自己醒过来……',
-      tired: '冲刺的体力用完了，大家改成正常走。歇一会儿就恢复。',
+      tired: '冲刺的体力（脚下的橙色条）用完了，大家改成正常走。歇一会儿就恢复。',
+      staminaBar: '脚下带闪电的橙色条是冲刺体力：冲刺会用掉，变红就快没了；正常走或停下，一会儿就回满。',
       hide: '躲进蘑菇丛：这里噪音很小，醒着的龙也看不见你们。',
       gravel: '脚下是金币地毯，叮当响，噪音翻倍！踮着脚走，或者绕开。',
       bridge: '木桥嘎吱嘎吱……过桥时最好踮脚。',
@@ -149,7 +150,7 @@ const TEXT = {
         drag: '按住拖动', dragD: '一直跟着鼠标走',
         near: '点得近', nearD: '踮脚：慢，几乎没声音',
         mid: '点得中等', midD: '正常走',
-        far: '点得远', farD: '冲刺：快，很吵，耗体力',
+        far: '点得远', farD: '冲刺：快，很吵，耗体力（脚下的橙色条）',
         pause: '暂停', mute: '静音',
       },
       levelNum: '第 {n} 关 / {total}',

@@ -614,16 +614,9 @@ const Render = (() => {
     const Hh = (opts && opts.size) || 38, Ww = img && img.width ? Hh * img.width / img.height : Hh * 0.87;
     const z = b.hopZ || 0;
     const k = Hh / 38;
-    // 影子 + 消音垫
+    // 影子（v6：零件不画在机器人身上，只在工坊的格子里显示）
     c.fillStyle = 'rgba(0,0,0,0.33)';
     c.beginPath(); c.ellipse(b.x, b.y + 3 * k, Ww * 0.42 * (1 - z / 200), 5.5 * k, 0, 0, TAU); c.fill();
-    const nPad = d.parts.filter(p => p === 'pad').length;
-    if (nPad) {
-      c.fillStyle = '#5c7d4f'; c.strokeStyle = '#2f4429'; c.lineWidth = 1.5 * k;
-      c.beginPath(); c.ellipse(b.x, b.y + 2 * k - z, Ww * 0.5, 4.5 * k + nPad, 0, 0, TAU); c.fill(); c.stroke();
-      c.setLineDash([2 * k, 2 * k]); c.strokeStyle = 'rgba(240,226,190,0.6)';
-      c.beginPath(); c.ellipse(b.x, b.y + 2 * k - z, Ww * 0.38, 2.6 * k + nPad * 0.6, 0, 0, TAU); c.stroke(); c.setLineDash([]);
-    }
     c.save();
     c.translate(b.x, b.y - z);
     const s = b.pop < 1 ? Math.max(0.05, easeBack(b.pop)) : 1;
@@ -638,45 +631,12 @@ const Render = (() => {
       gr.addColorStop(1, 'rgba(0,0,0,0)');
       c.fillStyle = gr; c.beginPath(); c.arc(0, -Hh * 0.45, Hh * (leg ? 0.95 : 0.75), 0, TAU); c.fill();
     }
-    // 护盾（背上的小六边形）
-    const nShield = d.parts.filter(p => p === 'shield').length;
-    if (nShield) {
-      c.save(); c.translate(-Ww * 0.5, -Hh * 0.45);
-      hexPathOn(c, 0, 0, 8 * k);
-      c.fillStyle = '#7cc4ff'; c.fill(); c.strokeStyle = '#1d2a3a'; c.lineWidth = 1.6 * k; c.stroke();
-      hexPathOn(c, 0, 0, 4 * k); c.strokeStyle = 'rgba(255,255,255,0.7)'; c.lineWidth = 1.2 * k; c.stroke();
-      c.restore();
-    }
     // 身体
     if (img && img.complete && img.width) c.drawImage(img, -Ww / 2, -Hh + 4 * k, Ww, Hh);
     else { c.fillStyle = '#f25c66'; c.beginPath(); c.arc(0, -Hh / 2, 15 * k, 0, TAU); c.fill(); }
     if (d.rarity === 'rare') {
       c.strokeStyle = 'rgba(225,238,255,0.9)'; c.lineWidth = 2 * k;
       c.beginPath(); c.ellipse(0, -Hh * 0.45, Ww * 0.52, Hh * 0.5, 0, 0, TAU); c.stroke();
-    }
-    // 助力臂（两侧的机械小手）
-    const nArm = d.parts.filter(p => p === 'arm').length;
-    if (nArm && !b.eggRef) {
-      const swing = Math.sin((b.phase || 0) * 2) * 0.25;
-      for (const sg of [-1, 1]) {
-        c.save(); c.translate(sg * Ww * 0.46, -Hh * 0.38); c.rotate(sg * (0.5 + swing));
-        c.strokeStyle = '#4a4248'; c.lineWidth = (3 + nArm) * k; c.lineCap = 'round';
-        c.beginPath(); c.moveTo(0, 0); c.lineTo(sg * 9 * k, 7 * k); c.stroke();
-        c.fillStyle = '#b8b0a8'; c.strokeStyle = '#2a2328'; c.lineWidth = 1.2 * k;
-        c.beginPath(); c.arc(sg * 10 * k, 8 * k, (3 + nArm * 0.6) * k, 0, TAU); c.fill(); c.stroke();
-        c.restore();
-      }
-    }
-    // 安眠铃（挂在身侧）
-    const nBell = d.parts.filter(p => p === 'bell').length;
-    if (nBell) {
-      const sw = Math.sin(t * 5 + d.id) * 0.35;
-      c.save(); c.translate(Ww * 0.42, -Hh * 0.7); c.rotate(sw);
-      c.strokeStyle = '#6b5a4a'; c.lineWidth = 1.2 * k; c.beginPath(); c.moveTo(0, -4 * k); c.lineTo(0, 1 * k); c.stroke();
-      c.fillStyle = '#f2c14e'; c.strokeStyle = '#7a5418'; c.lineWidth = 1.3 * k;
-      c.beginPath(); c.moveTo(-5 * k, 8 * k); c.quadraticCurveTo(-5 * k, 0, 0, 0); c.quadraticCurveTo(5 * k, 0, 5 * k, 8 * k); c.closePath(); c.fill(); c.stroke();
-      c.fillStyle = '#7a5418'; c.beginPath(); c.arc(0, 9 * k, 1.6 * k, 0, TAU); c.fill();
-      c.restore();
     }
     // 眼睛 + 眉毛（性格）
     const pers = d.personality;
@@ -729,11 +689,6 @@ const Render = (() => {
         starOn(c, b.x + Math.cos(a) * 14, b.y - Hh - 4 + Math.sin(a) * 4, 4, '#ffd84a', a);
       }
     }
-  }
-  function hexPathOn(c, x, y, r) {
-    c.beginPath();
-    for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; i ? c.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r) : c.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); }
-    c.closePath();
   }
   function starOn(c, x, y, r, col, rot) {
     c.fillStyle = col;
@@ -877,7 +832,7 @@ const Render = (() => {
   function drawDragon(d, t) {
     if (d.mode === 'sleep') {
       const w = 626 * d.scale, h = 518 * d.scale;
-      const img = scaled('dragon_sleeping', w, h);
+      const img = scaled(d.type === 'mother' ? 'mother_sleeping' : 'dragon_sleeping', w, h);
       const tr = d.alert > 55 ? (d.alert - 55) / 45 * 3.5 : 0;
       const ox = Math.sin(t * 47) * tr;
       const br = 1 + 0.014 * Math.sin(t * (d.light ? 3.4 : 1.6) + d.cyc);
@@ -888,7 +843,7 @@ const Render = (() => {
       ctx.restore();
     } else {
       const k = d.scale * 600 / 657, w = 657 * k, h = 603 * k;
-      const img = scaled('dragon_awake', w, h);
+      const img = scaled(d.type === 'mother' ? 'mother_awake' : 'dragon_awake', w, h);
       const bob = d.moving ? Math.sin(d.bob) * 4 : 0;
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
       ctx.beginPath(); ctx.ellipse(d.x, d.y + h * 0.42, w * 0.38, h * 0.08, 0, 0, TAU); ctx.fill();
@@ -1055,45 +1010,37 @@ const Render = (() => {
     ctx.restore();
   }
 
-  // 抬蛋的伸手托着蛋（装了助力臂的用机械臂）
+  // 拳头的颜色：从机器人图片里取的身体颜色（中位数）
+  const FIST_COLOR = { coral: '#ed6352', mint: '#79c396', yellow: '#f4c854', blue: '#7c8ed0', orange: '#f68a38' };
+
+  // 抬蛋的伸手托着蛋（v6：不区分助力臂；手臂白色，拳头是机器人自己的颜色）
   function drawCarryHands(e) {
     if (!e.crew || (e.lift || 0) < 14) return;
     const by = e.y - e.lift;
     for (const b of e.crew) {
       if (b.state === 'dizzy') continue;
-      const metal = b.data.parts.includes('arm');
       const top = b.y - (b.hopZ || 0);
       for (const sg of [-1, 1]) {
         const sx = b.x + sg * 11, sy = top - 22;
         const hx = lerp(b.x, e.x, 0.3) + sg * 6, hy = by - 2;
         ctx.lineCap = 'round';
-        ctx.strokeStyle = '#2a2328'; ctx.lineWidth = metal ? 6.5 : 5;
+        ctx.strokeStyle = '#2a2328'; ctx.lineWidth = 5;
         ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(hx, hy); ctx.stroke();
-        ctx.strokeStyle = metal ? '#b8b0a8' : '#efe3c8'; ctx.lineWidth = metal ? 4 : 2.6;
+        ctx.strokeStyle = '#efe3c8'; ctx.lineWidth = 2.6;
         ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(hx, hy); ctx.stroke();
-        ctx.fillStyle = metal ? '#d9d2c8' : '#f6ead0'; ctx.strokeStyle = '#2a2328'; ctx.lineWidth = 1.3;
-        ctx.beginPath(); ctx.arc(hx, hy, metal ? 4.2 : 3.4, 0, TAU); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = FIST_COLOR[b.data.color] || '#f6ead0'; ctx.strokeStyle = '#2a2328'; ctx.lineWidth = 1.3;
+        ctx.beginPath(); ctx.arc(hx, hy, 3.4, 0, TAU); ctx.fill(); ctx.stroke();
       }
     }
   }
 
-  // 整群的提示：护盾层数、护盾特效、冲刺体力、追赶的「等等我！」
+  // 整群的提示：护盾特效、冲刺体力、追赶的「等等我！」
   function drawGroupUI(S, tt) {
     const g = S.group;
     for (const b of S.bots) {
       if (b.path && b.state !== 'dizzy' && !b.eggRef && hyp(b.x - g.x, b.y - g.y) > 110) label(b.x, b.y - 52, T('world.waitForMe'), '#ffd84a', 13);
     }
-    // 这群机器人最上面的位置
-    let top = g.y;
-    for (const b of S.bots) if (b.state !== 'dizzy' && b.y < top) top = b.y;
-    if (S.shields > 0) {
-      const n = S.shields, gap = 11, x0 = g.x - (n - 1) * gap / 2, y = top - 58;
-      for (let k = 0; k < n; k++) {
-        hexPath(x0 + k * gap, y, 5.5);
-        ctx.fillStyle = 'rgba(159,211,255,0.9)'; ctx.fill();
-        ctx.strokeStyle = '#1d2a3a'; ctx.lineWidth = 1.5; ctx.stroke();
-      }
-    }
+    // v6：头顶不再画护盾层数的小六边形（底部「护盾 n/n」小牌子里有）
     if (S.shieldFx > 0) {
       const k = 1 - S.shieldFx / 0.7;
       ctx.save();
@@ -1107,9 +1054,20 @@ const Render = (() => {
       let bottom = g.y;
       for (const b of S.bots) if (b.state !== 'dizzy' && b.y > bottom) bottom = b.y;
       const w = 56, x = g.x - w / 2, y = bottom + 16;
+      const col = g.stamina < 0.3 ? '#f25c66' : '#ff9a5c';
       ctx.fillStyle = 'rgba(20,14,24,0.75)'; ctx.fillRect(x - 1, y - 1, w + 2, 6);
-      ctx.fillStyle = g.stamina < 0.3 ? '#f25c66' : '#ff9a5c';
+      ctx.fillStyle = col;
       ctx.fillRect(x, y, w * g.stamina / g.maxStam, 4);
+      // 条子左边的小闪电：告诉玩家这是冲刺体力
+      const bx = x - 9, by = y + 2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(bx + 1.5, by - 7); ctx.lineTo(bx - 4, by + 1); ctx.lineTo(bx - 0.5, by + 1);
+      ctx.lineTo(bx - 1.5, by + 7); ctx.lineTo(bx + 4, by - 1); ctx.lineTo(bx + 0.5, by - 1);
+      ctx.closePath();
+      ctx.lineJoin = 'round'; ctx.lineWidth = 2.5; ctx.strokeStyle = '#140e18'; ctx.stroke();
+      ctx.fillStyle = col; ctx.fill();
+      ctx.restore();
     }
   }
 

@@ -18,7 +18,8 @@ function fmtTime(s) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 function starStr(n, total = 3) { return '★'.repeat(n) + '☆'.repeat(Math.max(0, total - n)); }
-function partChip(p, extra = '') { return `<span class="part-chip p-${p} ${extra}">${T('partChar.' + p)}</span>`; }
+// 界面里的零件图标用小图片（游戏里机器人身上的零件仍然是代码画的）
+function partChip(p, extra = '') { return `<span class="part-chip p-${p} ${extra}" title="${PARTS[p].name}"><img src="assets/part_${p}.png" alt="${T('partChar.' + p)}"></span>`; }
 // 浅色卡片上用的稀有度文字颜色
 const RAR_INK = { normal: '#7a6a55', rare: '#2f6aa8', legendary: '#b8700a' };
 function robotPower(r) { return 1 + r.parts.filter(p => p === 'arm').length; }
@@ -284,8 +285,11 @@ const UI = (() => {
     G.S = null;
     hudEl.classList.add('hidden');
     SFX.setMode('calm'); SFX.setDawn(false);
-    let sel = 'arm';
+    let sel = 'arm', first = true;
     const render = () => {
+      // 点按钮后整个面板会重画：记住滚动位置，而且只有第一次打开时才播放弹出动画
+      const oldList = first ? null : screenEl.querySelector('.bot-list');
+      const keepList = oldList ? oldList.scrollTop : 0, keepPage = first ? 0 : screenEl.scrollTop;
       const run = G.run, sum = armySummary(run.robots);
       const cards = run.robots.map(r => {
         const R = RARITY[r.rarity];
@@ -317,7 +321,7 @@ const UI = (() => {
       }).join('');
       const L = LEVELS[next];
       show(`
-        <div class="card shop">
+        <div class="card shop${first ? '' : ' still'}">
           <div class="shop-head">
             <div>
               <h2>${T('ui.shopTitle')}</h2>
@@ -339,6 +343,12 @@ const UI = (() => {
             <button class="btn primary" data-act="go">${T('ui.depart')} <kbd>Enter</kbd></button>
           </div>
         </div>`, 'dim shop-screen');
+      if (!first) {
+        const list = screenEl.querySelector('.bot-list');
+        if (list) list.scrollTop = keepList;
+        screenEl.scrollTop = keepPage;
+      }
+      first = false;
       paintBots(screenEl, run.robots);
       screenEl.querySelectorAll('[data-part]').forEach(b => b.onclick = () => { sel = b.dataset.part; SFX.click(); render(); });
       screenEl.querySelectorAll('.slot').forEach(b => b.onclick = () => {
@@ -432,7 +442,7 @@ const UI = (() => {
     lvl: $('lvl-name'), timer: $('timer'), par: $('par'), timeFill: $('time-fill'), eggs: $('eggs-n'), wakes: $('wakes-n'), starsGoal: $('stars-goal'),
     coins: $('coins'), squadN: $('squad-n'), squadPower: $('squad-power'), squadRar: $('squad-rar'), squadDizzy: $('squad-dizzy'),
     carryImg: $('carry-img'), carryLbl: $('carry-lbl'), carryNum: $('carry-num'), carryFill: $('carry-fill'), carryTxt: $('carry-txt'),
-    skMode: $('sk-mode'), skShield: $('sk-shield'), skBell: $('sk-bell'), skHide: $('sk-hidden'),
+    skMode: $('sk-mode'), skModeTxt: $('sk-mode-txt'), skStam: $('sk-stam'), skStamFill: $('sk-stam-fill'), skShield: $('sk-shield'), skBell: $('sk-bell'), skHide: $('sk-hidden'),
   };
   const cache = new Map();
   function set(el, key, val, prop = 'textContent') {
@@ -513,8 +523,12 @@ const UI = (() => {
     if (egg) set(H.carryImg, 's', `assets/${EGG_TYPES[egg.type].img}.png`, 'src');
     set(H.carryLbl, 't', lbl); set(H.carryTxt, 't', txt);
     // 状态
-    set(H.skMode, 't', T('hud.modeLine', { mode: T('hud.mode.' + g.mode), p: Math.round(100 * g.stamina / g.maxStam) }));
+    const stamP = Math.round(100 * g.stamina / g.maxStam);
+    set(H.skModeTxt, 't', T('hud.modeLine', { mode: T('hud.mode.' + g.mode), p: stamP }));
     set(H.skMode, 'c', 'skill mode-' + g.mode, 'class');
+    // 和机器人脚下的橙色体力条同一个颜色
+    set(H.skStamFill, 'w', stamP + '%', 'width');
+    set(H.skStam, 'c', 'stam-mini' + (g.stamina < 0.3 ? ' low' : ''), 'class');
     set(H.skShield, 'c', 'skill shield' + (st.shields > 0 || S.shields > 0 ? '' : ' gone') + (S.shields > 0 ? '' : ' used'), 'class');
     set(H.skShield, 't', T('hud.shield', { n: S.shields, max: st.shields }));
     set(H.skBell, 'c', 'skill bell' + (st.bells > 0 ? '' : ' gone'), 'class');

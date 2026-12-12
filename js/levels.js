@@ -156,7 +156,7 @@ const LEVELS = [
     w: 2800, h: 1600, time: 300, par: 210, cycles: true, dragonSpeed: 135,
     nest: { x: 290, y: 1320, r: 120 },
     dragons: [
-      { x: 2420, y: 380, scale: 0.95, hear: 0.8, hearR: 620, type: 'mother', label: 'mother' },
+      { x: 2420, y: 380, scale: 1.1, hear: 0.8, hearR: 620, type: 'mother', label: 'mother' },
       { x: 1250, y: 820, scale: 0.55 },
       { x: 1920, y: 1240, scale: 0.55 },
     ],

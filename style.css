@@ -91,6 +91,15 @@ kbd { display: inline-block; font-family: var(--cn); font-size: 0.82em; font-wei
 #hud-skills { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
 .skill { background: var(--felt); border: 2px solid rgba(201,163,90,0.4); border-radius: 14px; padding: 5px 12px; font-size: 13px; font-weight: 700; color: #cdbb98; white-space: nowrap; transition: all 0.15s; }
 .skill kbd { font-size: 11px; }
+/* 底部「冲刺 · 体力」里的小体力条，和机器人脚下那根同色 */
+#sk-mode { display: inline-flex; align-items: center; gap: 8px; }
+.stam-mini { display: inline-flex; align-items: center; gap: 3px; }
+.stam-mini svg { display: block; }
+.stam-mini path { fill: #ff9a5c; }
+.stam-track { display: block; width: 46px; height: 6px; border-radius: 3px; background: rgba(20, 14, 24, 0.75); overflow: hidden; }
+.stam-track i { display: block; height: 100%; width: 100%; background: #ff9a5c; }
+.stam-mini.low path { fill: #f25c66; }
+.stam-mini.low .stam-track i { background: #f25c66; }
 .skill.on { border-color: var(--green); color: #e9fff5; background: rgba(40, 90, 70, 0.9); }
 .skill.empty { opacity: 0.5; }
 .skill.used { opacity: 0.4; }
@@ -119,6 +128,7 @@ kbd { display: inline-block; font-family: var(--cn); font-size: 0.82em; font-wei
 .card p { line-height: 1.65; font-size: 14.5px; }
 .flavor { color: #5a4636; margin-bottom: 6px; }
 .lvl-num { font-size: 12.5px; font-weight: 900; letter-spacing: 0.14em; color: #b0573a; }
+.card.still { animation: none; } /* 工坊里点按钮重画面板时不再弹一下 */
 @keyframes pop { from { transform: scale(0.85) rotate(-1deg); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 
 .btn { pointer-events: auto; font-family: var(--cn); font-size: 16px; font-weight: 900; padding: 10px 22px; border-radius: 14px; border: 3px solid var(--ink); background: var(--paper2); color: var(--ink); cursor: pointer; box-shadow: 0 5px 0 var(--ink); transition: transform 0.08s, box-shadow 0.08s, background 0.15s; }
@@ -198,13 +208,14 @@ kbd { display: inline-block; font-family: var(--cn); font-size: 0.82em; font-wei
 .skill.mode-walk { color: var(--cream); }
 .skill.bell { border-color: rgba(255, 216, 74, 0.6); color: #ffe9a8; }
 
-.part-chip { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; border: 2px solid var(--ink); font-size: 12px; font-weight: 900; color: var(--ink); flex-shrink: 0; }
-.part-chip.big { width: 34px; height: 34px; font-size: 18px; border-radius: 10px; }
-.part-chip.tiny { width: 15px; height: 15px; font-size: 9px; border-width: 1.5px; border-radius: 4px; margin: 0 1px; }
-.p-arm { background: #c9c0b8; }
-.p-pad { background: #8fc27a; }
-.p-shield { background: #7cc4ff; }
-.p-bell { background: #f2c14e; }
+.part-chip { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 1px; border-radius: 6px; border: 2px solid var(--ink); font-size: 12px; font-weight: 900; color: var(--ink); flex-shrink: 0; overflow: hidden; }
+.part-chip img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+.part-chip.big { width: 46px; height: 46px; padding: 3px; font-size: 18px; border-radius: 12px; }
+.part-chip.tiny { width: 18px; height: 18px; padding: 0; font-size: 9px; border-width: 1.5px; border-radius: 5px; margin: 0 1px; }
+.p-arm { background: #ece6df; }
+.p-pad { background: #dcefd2; }
+.p-shield { background: #d9eeff; }
+.p-bell { background: #fbecc2; }
 .part-legend { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .part-legend > div { display: flex; gap: 8px; align-items: flex-start; }
 .part-legend b { white-space: nowrap; }
@@ -231,11 +242,11 @@ kbd { display: inline-block; font-family: var(--cn); font-size: 0.82em; font-wei
 .bot-cv { display: block; }
 
 /* 工坊 */
-.card.shop { max-width: 1060px; }
 .ws-sum { font-size: 13px; font-weight: 700; color: #5a4636; margin: 6px 0 10px; }
 .ws-sum b { font-family: var(--fun); font-weight: 400; font-size: 18px; color: var(--ink); }
-.ws-grid { display: grid; grid-template-columns: 1fr 330px; gap: 14px; }
-.bot-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; max-height: 52vh; overflow-y: auto; padding-right: 4px; align-content: start; }
+.ws-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; }
+/* v6：工坊放大，伙伴卡片排三列，18 个基本一屏放得下 */
+.bot-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-height: max(260px, calc(100vh - 290px)); overflow-y: auto; padding-right: 4px; align-content: start; }
 .bot-card { display: flex; gap: 6px; align-items: center; background: rgba(255,255,255,0.55); border: 2.5px solid var(--ink); border-radius: 14px; padding: 6px 8px; }
 .bot-card.r-rare { background: linear-gradient(135deg, rgba(220,235,255,0.9), rgba(255,255,255,0.6)); }
 .bot-card.r-legendary { background: linear-gradient(135deg, rgba(255,226,150,0.95), rgba(255,248,225,0.7)); }
@@ -295,7 +306,7 @@ kbd { display: inline-block; font-family: var(--cn); font-size: 0.82em; font-wei
 .up-body em { font-style: normal; color: #a0402f; font-weight: 700; }
 
 /* 工坊 */
-.card.shop { max-width: 860px; }
+.card.shop { max-width: min(1400px, 96vw); padding: 22px 28px; }
 .shop-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .wallet { background: var(--ink); color: #ffd84a; font-family: var(--fun); font-size: 28px; padding: 6px 18px; border-radius: 16px; white-space: nowrap; }
 .up-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
@@ -340,6 +351,7 @@ kbd { display: inline-block; font-family: var(--cn); font-size: 0.82em; font-wei
   #hud-top { top: auto; bottom: 64px; }
   #minimap { width: 150px !important; height: auto !important; }
   .t-dragon { opacity: 0.35; }
+  .bot-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
   .help-grid, .intro-grid, .up-grid { grid-template-columns: 1fr; }
@@ -348,4 +360,6 @@ kbd { display: inline-block; font-family: var(--cn); font-size: 0.82em; font-wei
   #hud-skills { display: none; }
   #hud-carry { min-width: 0; }
   .level-stars { grid-template-columns: repeat(3, 1fr); }
+  .ws-grid { grid-template-columns: 1fr; }
+  .bot-list { grid-template-columns: 1fr; max-height: none; }
 }
