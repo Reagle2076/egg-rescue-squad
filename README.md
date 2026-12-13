@@ -1,6 +1,8 @@
 # Egg Rescue Squad
 
-![Egg Rescue Squad title screen](screenshots/01_Egg_Rescue_Squad.jpg)
+[![Egg Rescue Squad – watch the trailer](screenshots/01_Egg_Rescue_Squad.jpg)](https://youtu.be/MDy91keavBo)
+
+**▶ [Watch the gameplay trailer (56 s)](https://youtu.be/MDy91keavBo)**
 
 **A tiny team on tiptoe.** The dragons stole our eggs! Sneak into their lairs while they sleep and carry every egg home. Each egg you rescue hatches a new robot friend, and your squad grows from two little bots into a family of eighteen.
 
