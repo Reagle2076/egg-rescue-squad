@@ -6,6 +6,10 @@
 
 ## Play
 
+**▶ [Play in your browser](https://reagle2076.github.io/egg-rescue-squad/)** — no download needed.
+
+To play offline:
+
 1. Click **Code → Download ZIP** above and unzip it.
 2. Double-click **`index.html`**.
 
