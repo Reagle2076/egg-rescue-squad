@@ -61,9 +61,9 @@ More tips are in [HOW_TO_PLAY.md](HOW_TO_PLAY.md).
 This is a solo project that I designed and directed, built together with AI tools over about ten days (December 4–13, 2026).
 
 - **Me (Dawei Chi):** the game idea, game design and all creative decisions. I playtested every version and decided what to keep, cut or change.
-- **Gemini:** first art assets and the first playable version
-- **Claude:** gameplay work up to the prototype version
-- **GPT:** the final paper-cut visual upgrade
+- **Gemini 4 Neon:** first art assets and the first playable version
+- **Claude Opus 5.5:** gameplay work up to the prototype version
+- **GPT-6.3:** the final paper-cut visual upgrade
 
 **Where the idea came from.** I had three unfinished prototypes, each with one problem the others solved: a cave expedition game where gold had nothing left to buy, a robot-breeding game where new robots had nothing to do, and a space-cat journey where the choices were too easy. Egg Rescue Squad joins them: every egg you rescue hatches a new robot, and a bigger squad can lift heavier eggs.
 
