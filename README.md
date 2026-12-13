@@ -32,12 +32,46 @@ Each level gives you three stars: **save every egg**, **let the dragons sleep**,
 
 More tips are in [HOW_TO_PLAY.md](HOW_TO_PLAY.md).
 
+## Highlights
+
+<table>
+  <tr>
+    <td><img src="docs/images/carry-home.gif" alt="Carrying an egg home"><br><sub>Tiptoe past a sleeping dragon and carry the egg home</sub></td>
+    <td><img src="docs/images/dragon-wakes.gif" alt="The dragon wakes up"><br><sub>Too much noise wakes the dragon</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/fire-chase.gif" alt="Fire-breathing chase"><br><sub>An awake dragon chases the squad and breathes fire</sub></td>
+    <td><img src="docs/images/mother-dragon.gif" alt="Sneaking past the Dragon Mother"><br><sub>Level 5: the squad carries the last egg past the Dragon Mother</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/family-photo.gif" alt="Family photo ending"><br><sub>Ending: the whole family together</sub></td>
+    <td></td>
+  </tr>
+</table>
+
 ## Five dragon lairs
 
 | ![Moss Hollow](screenshots/03_First_Rescue.jpg)<br>1. Moss Hollow | ![Coin Gallery](screenshots/04_Coin_Gallery.jpg)<br>2. Coin Gallery |
 |:---:|:---:|
 | ![Bat Grotto](screenshots/05_Bat_Grotto.jpg)<br>**3. Bat Grotto** | ![Twin Lava Bridges](screenshots/06_Twin_Lava_Bridges.jpg)<br>**4. Twin Lava Bridges** |
 | ![Mother's Nest](screenshots/07_Mothers_Nest.jpg)<br>**5. Mother's Nest** | ![Family photo](screenshots/08_Family_Photo.jpg)<br>**Family photo** |
+
+## How It Was Made
+
+This is a solo project that I designed and directed, built together with AI tools over about ten days (December 4–13, 2026).
+
+- **Me (Dawei Chi):** the game idea, game design and all creative decisions. I playtested every version and decided what to keep, cut or change.
+- **Gemini:** first art assets and the first playable version
+- **Claude:** gameplay work up to the prototype version
+- **GPT:** the final paper-cut visual upgrade
+
+**Where the idea came from.** I had three unfinished prototypes, each with one problem the others solved: a cave expedition game where gold had nothing left to buy, a robot-breeding game where new robots had nothing to do, and a space-cat journey where the choices were too easy. Egg Rescue Squad joins them: every egg you rescue hatches a new robot, and a bigger squad can lift heavier eggs.
+
+**Key decisions along the way** (see the version tags below):
+- **Many bots, one squad.** I wanted a whole robot squad rather than a single thief, so the squad itself grows as the reward.
+- **Speed vs. noise.** Dashing is loud and can wake a dragon, tiptoeing is quiet but costs time, and a heavy load slows the squad and makes it noisier. Every rescue is one trade-off.
+- **Keyboard to mouse (v4).** The squad now goes wherever you click, with three speeds set by how far you click.
+- **A less "AI-looking" art style (v7).** I compared several art directions and picked a hand-made paper-cut look, so every asset shares one style.
 
 ## Source code
 
