@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Egg Rescue Squad · Sleep poses</title>
+<button type="button">Render sleep atlas</button>
+<output></output>
+<script src="dragon.bundle.js"></script>
+<script>
+'use strict';
+// Run this after rebuilding the rig. The 25 samples are indexed by chest
+// displacement, not time, so shallow and deep breathing use the same poses.
+const button=document.querySelector('button'), statusEl=document.querySelector('output');
+button.onclick=async()=>{
+  button.disabled=true;
+  const rig=PaperWyrm.create(), d={x:0,y:0,mode:'sleep',alert:0,scale:.5}, g={x:-400,y:175};
+  const side=424, sheet=document.createElement('canvas');
+  sheet.width=sheet.height=side*5;
+  const ctx=sheet.getContext('2d');
+  for(let i=0;i<25;i++){
+    rig.reset(d,g);
+    const b=rig.state(),phase=Math.asin(i/12-1);
+    b.clock=phase/2-1/60;
+    b.breathPhase=phase-1.98/60;
+    b.look=b.faceYaw=b.yaw+1.26;
+    rig.step(d,1/60,g);
+    ctx.save();ctx.translate(side*(i%5+.5),side*(Math.floor(i/5)+.5));
+    ctx.beginPath();ctx.rect(-side/2,-side/2,side,side);ctx.clip();
+    ctx.scale(704/500,704/500);
+    rig.draw(ctx,0,0);
+    ctx.restore();
+    statusEl.textContent=(i+1)+' / 25';
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+  }
+  sheet.toBlob(blob=>{
+    if(blob?.type!=='image/webp')throw Error('Use a browser supporting WebP export.');
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);a.download='sleep-poses.webp';a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),10000);button.disabled=false;
+  },'image/webp',.985);
+};
+</script></html>

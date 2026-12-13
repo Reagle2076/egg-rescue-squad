@@ -1,29 +1,58 @@
-# Egg Rescue Squad · 救蛋小分队
+# Egg Rescue Squad
 
-一群小机器人趁龙睡着溜进洞里，把被偷走的蛋一颗颗救回家。网页小游戏，双击 `index.html` 就能玩，不用安装、不用联网。玩法和文件说明见 [说明.md](说明.md)。
+![Egg Rescue Squad title screen](screenshots/01_Egg_Rescue_Squad.jpg)
 
-## 版本
+**A tiny team on tiptoe.** The dragons stole our eggs! Sneak into their lairs while they sleep and carry every egg home. Each egg you rescue hatches a new robot friend, and your squad grows from two little bots into a family of eighteen.
 
-每个版本都有一个标签（tag），可以随时切回去看或下载。
+## Play
 
-| 标签 | 版本 | 日期 |
+1. Click **Code → Download ZIP** above and unzip it.
+2. Double-click **`index.html`**.
+
+The game runs offline in your browser. You don't need to install anything or go online. Chrome or Edge with hardware acceleration works best. Press **F11** for full screen.
+
+The game starts in English. Use the globe button on the main menu to switch to Simplified Chinese.
+
+## How to play
+
+You only need the mouse.
+
+| Action | What happens |
+|---|---|
+| Click inside the blue ring | **Tiptoe**: slow and almost silent |
+| Click between the rings | **Walk** |
+| Click outside the orange ring | **Dash**: fast and loud, uses stamina |
+| Hold the mouse button | The squad follows your pointer |
+| Walk up to an egg | Your bots lift it. Bring it to the nest marked **Home** to hatch it |
+| **Space**, **P** or **Esc** | Pause |
+| **V** | Switch between following the squad and the whole map |
+| **M** | Music and sound on or off |
+
+Each level gives you three stars: **save every egg**, **let the dragons sleep**, and **beat the target time**. Between levels, spend the coins you find in the **Workshop** on parts: Power Arm, Soft Pads, Shield and Lullaby Bell.
+
+More tips are in [HOW_TO_PLAY.md](HOW_TO_PLAY.md).
+
+## Five dragon lairs
+
+| ![Moss Hollow](screenshots/03_First_Rescue.jpg)<br>1. Moss Hollow | ![Coin Gallery](screenshots/04_Coin_Gallery.jpg)<br>2. Coin Gallery |
+|:---:|:---:|
+| ![Bat Grotto](screenshots/05_Bat_Grotto.jpg)<br>**3. Bat Grotto** | ![Twin Lava Bridges](screenshots/06_Twin_Lava_Bridges.jpg)<br>**4. Twin Lava Bridges** |
+| ![Mother's Nest](screenshots/07_Mothers_Nest.jpg)<br>**5. Mother's Nest** | ![Family photo](screenshots/08_Family_Photo.jpg)<br>**Family photo** |
+
+## Source code
+
+The playable `index.html` is built from the [`source`](source/) folder. [source/README.md](source/README.md) explains how to rebuild it and run the tests.
+
+## Version history
+
+Every version has a tag. To see an older one, open the branch menu above the file list, choose **Tags**, and pick a version.
+
+| Tag | Version | Date |
 |---|---|---|
-| `v1` | eggheist：最早的美术方向图和单房间原型（游戏在 `prototype/` 里） | 2026-12-04 |
-| `v2` | TEST1：Gemini 做的五夜潜行版，键盘操作 | 2026-12-07 |
-| `v3` | 军团跨关版：机器人跨关累积成军团 | 2026-12-09 |
-| `v4` | 鼠标零件版：鼠标点哪走哪，蛋孵出新伙伴，工坊装零件 | 2026-12-11 |
-| `v5` | 救蛋小分队：抬蛋画面、自己绕路追队伍、紧张音乐、改名，界面文字集中到 `js/text.js` | 2026-12-11 |
-| `v6` | 小升级：零件图标换成图片、工坊放大且不再闪、红色龙母、体力条说明、机器人身上不画零件、彩色拳头 | 2026-12-12 |
-
-怎么看旧版本：
-
-- 网页上：点文件列表上方的分支下拉框 → Tags → 选版本号。
-- 下载某个版本：打开仓库的 Tags 页面，点那个版本旁边的 ZIP。
-- 命令行：`git checkout v3`，看完用 `git checkout main` 回来。
-
-每个版本的设计和改动记录在 `文档/` 里：[v4_改动文档.md](文档/v4_改动文档.md)、[v5_修改文档.md](文档/v5_修改文档.md)、[v6_修改文档.md](文档/v6_修改文档.md)。
-
-## 不在仓库里的
-
-- 试玩录屏（`*.mp4`，太大）
-- 本地的历史版本文件夹、没采用的美术尝试（v5 之前放在仓库里的 `美术升级/` 提示词和参考图，在 `v5` 标签里还能看到）
+| `v1` | First art direction and single-room prototype | 2026-12-04 |
+| `v2` | Five-night stealth prototype with keyboard controls | 2026-12-07 |
+| `v3` | Squad prototype: bots carry over between levels | 2026-12-09 |
+| `v4` | Mouse controls, hatching new bots and the parts workshop | 2026-12-11 |
+| `v5` | Carrying eggs overhead, bots that find their way back, tense music | 2026-12-11 |
+| `v6` | Prototype polish: part icons, bigger workshop, red Dragon Mother | 2026-12-12 |
+| `v7` | **Paper-cut edition**: new art, English and Chinese, five lairs, family photo | 2026-12-13 |

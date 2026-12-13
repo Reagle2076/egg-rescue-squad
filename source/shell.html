@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Egg Rescue Squad</title>
+<!--STYLES-->
+</head>
+<body>
+<canvas id="game"></canvas>
+<!-- 界面上的固定文字都写在 data-t 里，启动时从 js/text.js 填进来 -->
+
+<div id="hud" class="hidden">
+  <!-- 左上：龙的警觉 -->
+  <div id="hud-alert" class="pill">
+    <div class="ear">
+      <svg viewBox="0 0 40 40" width="30" height="30" aria-hidden="true">
+        <path d="M22 4c-8 0-13 6-13 13 0 4 2 6 3 8 1 2 1 4 0 6-1 3 1 6 5 6 3 0 5-2 5-5 0-2 1-3 3-5 3-3 5-6 5-10 0-8-4-13-8-13z" fill="#f3e3c3" stroke="#211821" stroke-width="2.4"/>
+        <path d="M17 15c0-3 2-5 5-5s5 2 5 5c0 3-3 4-4 6" fill="none" stroke="#211821" stroke-width="2.2" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <div class="alert-body">
+      <div class="row"><span class="lbl" data-t="hud.alert"></span><span id="alert-tag" class="tag ok"></span></div>
+      <div class="meter"><div id="alert-fill"></div><div class="crest"></div></div>
+      <div class="row small"><span id="noise-lbl"></span><span id="noise-bars" class="bars"></span></div>
+    </div>
+  </div>
+
+  <!-- 中上：天亮倒计时 / 蛋 / 龙醒次数 -->
+  <div id="hud-top" class="pill">
+    <div id="lvl-name"></div>
+    <div class="row mid">
+      <span class="candle"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h14M5 21h14M7 3v4c0 3 5 5 5 5s5-2 5-5V3M7 21v-4c0-3 5-5 5-5s5 2 5 5v4"/><path d="M9 18h6M10 7h4"/></svg></span><span id="timer"></span>
+      <span class="hud-stat"><span data-t="hud.eggs"></span> <b id="eggs-n">0/2</b></span>
+      <span class="hud-stat"><span data-t="hud.wakes"></span> <b id="wakes-n">0</b></span>
+    </div>
+    <div class="time-bar"><div id="time-fill"></div></div>
+    <div id="par"></div>
+    <div id="stars-goal"></div>
+  </div>
+
+  <!-- 右上：金币 / 按钮 / 小地图 -->
+  <div id="hud-right">
+    <div class="right-row">
+      <div class="pill coins-pill"><span class="coin-ico"></span><span id="coins">0</span></div>
+      <button id="btn-lens" class="icon-btn" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="3"/></svg></button>
+      <button id="btn-pause" class="icon-btn" data-t-title="hud.pauseTip"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke-width="4" d="M8 5v14M16 5v14"/></svg></button>
+      <button id="btn-mute" class="icon-btn" data-t-title="hud.muteTip"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4 5 9H2v6h3l5 5ZM14 8q4 4 0 8M18 5q7 7 0 14"/><path class="mute-line" d="M4 3l16 18"/></svg></button>
+    </div>
+    <canvas id="minimap" data-t-title="hud.mapTip"></canvas>
+  </div>
+
+  <!-- 左下：伙伴 -->
+  <div id="hud-squad" class="pill">
+    <img alt="">
+    <div>
+      <div class="lbl"><span data-t="hud.squad"></span> <b id="squad-n">×2</b><span class="pw-lbl"><span data-t="hud.power"></span> <b id="squad-power">2</b></span></div>
+      <div class="roles-row"><span id="squad-rar"></span><span id="squad-dizzy"></span></div>
+    </div>
+  </div>
+
+  <!-- 右下：蛋 -->
+  <div id="hud-carry" class="pill">
+    <img id="carry-img" alt="">
+    <div>
+      <div class="lbl" id="carry-lbl"></div>
+      <div class="wbar-row"><div class="wbar"><div id="carry-fill"></div></div><span id="carry-num"></span></div>
+      <div id="carry-txt" class="small"></div>
+    </div>
+  </div>
+
+  <!-- 下中：状态 -->
+  <div id="hud-skills">
+    <div id="sk-mode" class="skill"><span id="sk-mode-txt"></span><span id="sk-stam" class="stam-mini"><svg viewBox="-5 -8 10 16" width="11" height="17" aria-hidden="true"><path d="M2-7.5L-4.5 1.5h4L-2 7.5 4.5-1.5h-4z" fill="#ff9a5c" stroke-linejoin="round"/></svg><span class="stam-track"><i id="sk-stam-fill"></i></span></span></div>
+    <div id="sk-shield" class="skill shield gone"></div>
+    <div id="sk-bell" class="skill bell gone"></div>
+    <div id="sk-hidden" class="skill hide gone"></div>
+  </div>
+</div>
+
+<div id="banner" role="status"></div>
+<div id="screen" class="screen"></div>
+
+<div id="loading">
+  <div class="load-title" data-t="game.name"></div>
+  <div class="load-bar"><div id="load-fill"></div></div>
+</div>
+
+<!--SCRIPTS-->
+</body>
+</html>
